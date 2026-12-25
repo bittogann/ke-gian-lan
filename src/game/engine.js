@@ -1,5 +1,5 @@
 /*
- * Luật chơi. Chạy trên máy chủ, mỗi phòng một GameEngine. Không biết gì về mạng hay lưu trữ.
+ * Luật chơi Gián Điệp. Chạy trên máy chủ, mỗi phòng một GameEngine. Không biết gì về mạng hay lưu trữ.
  *
  * Phần nền online (src/online/room.js) chỉ dùng các tên sau, đổi luật thì giữ nguyên chúng:
  *   new GameEngine(saved, code)   mở phòng mới, hoặc dựng lại từ save()
@@ -9,13 +9,13 @@
  *   tick(now), wakeAt(), shift(ms)
  *   viewFor(id, view()), secret(p), info()
  *   done(id, kết quả), woke()     kết quả của việc chậm (jobs.js); phòng vừa dựng lại
- *   dirty, events                 có gì mới để phát; việc nhờ phần nền làm: kick, close, result, job
+ *   dirty, events                 có gì mới để phát; việc nhờ phần nền làm: kick, close, result, job, game (đổi game)
+ *
+ * Phần nào game nào cũng cần (ghế, chủ phòng, chat, điểm) nằm ở table.js. Luật Ma Sói ở wolf.js.
  */
 import { hasBad, censor } from "./filter.js";
-import {
-  BUSY_MS, DEFAULTS, EMOTES, EMOTE_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_PLAYERS, NAME_MAX, T, VOTE_SECONDS, WHITE,
-  cleanName, faceIndex, maxCheats, norm, pairProblem, rnd, shuffle, tellsWord, uid, withClown, withWhite,
-} from "./config.js";
+import { DEFAULTS, MAX_WAVES, MINUTES, MIN_PLAYERS, T, VOTE_SECONDS, WHITE, maxCheats, norm, pairProblem, rnd, shuffle, uid, withClown, withWhite } from "./config.js";
+import { Table, text, titler } from "./table.js";
 
 /** Tăng số này khi đổi cấu trúc dữ liệu của ván. Phòng đang mở theo cấu trúc cũ sẽ về phòng chờ, giữ người và điểm. */
 const SCHEMA = 1;
@@ -28,12 +28,7 @@ const SCHEMA = 1;
 function awardTitles(players) {
   const list = players.filter((p) => p.inGame && p.st);
   const honest = (p) => p.role === "honest";
-  const taken = new Set();
-  const out = [];
-  const give = (k, fit, count, order) => {
-    const best = list.filter((p) => !taken.has(p.id) && fit(p)).sort(order)[0];
-    if (best) { taken.add(best.id); out.push({ k, id: best.id, n: count(best) }); }
-  };
+  const { out, give } = titler(list);
   give("detective", (p) => honest(p) && p.st.hit > 0 && p.st.hit >= p.st.miss, (p) => p.st.hit, (a, b) => b.st.hit - a.st.hit || a.st.miss - b.st.miss || a.st.slow - b.st.slow);
   give("actor", (p) => (p.role === "cheat" || p.role === "white") && p.st.held > 0, (p) => p.st.held, (a, b) => b.st.held - a.st.held || a.st.got - b.st.got);
   give("framed", (p) => honest(p) && p.st.got > 1, (p) => p.st.got, (a, b) => b.st.got - a.st.got || a.st.slow - b.st.slow);
@@ -41,51 +36,21 @@ function awardTitles(players) {
   return out;
 }
 
-const text = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
-const blank = (code) => ({
-  rid: uid(10), code, gid: 0, clues: [], chat: [], chatNo: 0, ghost: [], ghostNo: 0, emotes: [], emoteNo: 0, wave: 0, waveIn: 0, phase: "LOBBY", players: [], settings: { ...DEFAULTS },
-  round: 0, order: [], turn: 0, votes: {}, candidates: null, reso: null, end: null, games: 0, past: {},
-  topic: "", pair: null, guessed: [], asker: null, deadline: null, total: 0, busy: false, busyAt: 0, error: "",
-  job: "", keyUntil: 0, used: [],
-});
-
-class GameEngine {
-  constructor(saved, code) {
-    this.dirty = false;
-    this.events = [];
-    this.g = blank(code);
-    if (!saved) return;
-    const old = saved.g;
-    if (saved.schema === SCHEMA) {
-      this.g = { ...this.g, ...old, settings: { ...DEFAULTS, ...old.settings } };
-      return;
-    }
-    // Ván lưu bởi bản cũ có cấu trúc khác: về phòng chờ, chỉ mang theo người, điểm và cài đặt.
-    Object.assign(this.g, { rid: old.rid || this.g.rid, gid: old.gid || 0, games: old.games || 0, past: old.past || {} });
-    this.setSettings(old.settings || {});
-    this.g.players = (old.players || []).slice(0, MAX_PLAYERS).map((p) => ({ ...this.seat(p), id: p.id, pid: p.pid || "", photo: p.photo || "", host: !!p.host, connected: !!p.connected, discAt: p.discAt || 0, score: p.score || 0, wins: p.wins || 0 }));
-    this.ensureHost(0);
-    this.dirty = true;
-  }
-  save() { return { schema: SCHEMA, g: this.g }; }
-
-  find(id) { return this.g.players.find((p) => p.id === id); }
-  alive() { return this.g.players.filter((p) => p.inGame && p.isAlive); }
-  commit() { this.dirty = true; }
-  setTimer(sec) {
-    this.g.total = sec || 0;
-    this.g.deadline = sec ? Date.now() + sec * 1000 : null;
-  }
-
+class GameEngine extends Table {
+  get kind() { return "spy"; }
+  static SCHEMA = SCHEMA;
+  static DEFAULTS = DEFAULTS;
+  blank(code) { return { ...super.blank(code), clues: [], wave: 0, waveIn: 0, order: [], turn: 0, topic: "", pair: null, guessed: [], asker: null, keyUntil: 0 }; }
+  fit() { this.capCheats(); }
   /** Gói công khai cho cả phòng: tuyệt đối không có vai trò người còn sống, từ khóa hay ai bầu cho ai khi đang bỏ phiếu (chỉ có tổng số phiếu). */
   view() {
     const g = this.g;
     const over = g.phase === "END_GAME";
     return {
-      rid: g.rid, gid: g.gid, code: g.code, wave: g.wave, waveIn: g.waveIn, clues: g.clues, chat: g.chat, phase: g.phase, round: g.round, topic: g.phase === "LOBBY" ? "" : g.topic,
+      game: this.kind, rid: g.rid, gid: g.gid, code: g.code, wave: g.wave, waveIn: g.waveIn, clues: g.clues, chat: g.chat, phase: g.phase, round: g.round, topic: g.phase === "LOBBY" ? "" : g.topic,
       settings: { cheats: g.settings.cheats, minutes: g.settings.minutes, voteSec: g.settings.voteSec, waves: g.settings.waves, open: !!g.settings.open, white: !!g.settings.white, clown: !!g.settings.clown },
       white: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "white"), // chỉ cho biết ván có Mũ Trắng, không cho biết là ai
-      emotes: (g.emotes || []).filter((x) => Date.now() - x.at < 3000).map(({ n, id, k }) => ({ n, id, k })),
+      emotes: this.freshEmotes(),
       games: g.games || 0, // số ván đã xong từ khi mở phòng hoặc từ lần chơi lại từ 0
       clown: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "clown"),
       asker: g.phase === "COMEBACK" ? g.asker : null,
@@ -109,104 +74,6 @@ class GameEngine {
     const g = this.g;
     return p?.inGame && !p.isAlive && ["DISCUSSION", "VOTING"].includes(g.phase) ? g.ghost || [] : null;
   }
-  /** Gói cho đúng một người: gói công khai, thêm chat riêng nếu người đó đã bị loại. */
-  viewFor(id, v = this.view()) {
-    const ghost = this.ghosts(id);
-    return ghost ? { ...v, ghost } : v;
-  }
-
-  /* Phòng chờ */
-  /** Chủ phòng chỉ là người được bấm nút; ván nằm trên máy chủ nên ai lên thay cũng được, chơi tiếp ngay. */
-  crown(p) {
-    const g = this.g;
-    if (!p || p.host) return;
-    const old = g.players.some((x) => x.host);
-    g.players.forEach((x) => { x.host = x === p; });
-    if (!g.job) Object.assign(g, { busy: false, error: "" }); // máy chủ đang nhờ AI thì cứ để làm tiếp
-    if (old && g.phase !== "LOBBY") this.note(`${p.name} là chủ phòng mới.`);
-    this.commit();
-  }
-  /** Chủ phòng đã đi, hoặc vắng quá lâu: người vào sớm nhất còn đang nối lên thay. */
-  ensureHost(now) {
-    const boss = this.g.players.find((p) => p.host);
-    if (boss && (boss.connected || now - boss.discAt < HOST_GRACE_MS)) return;
-    const next = this.g.players.find((p) => p.connected && p !== boss) || (!boss && this.g.players[0]);
-    if (next) this.crown(next);
-  }
-  note(line, round = this.g.round) { this.g.chat = [...this.g.chat, { n: ++this.g.chatNo, round, sys: true, text: line }].slice(-60); }
-  /** Tên không trùng ai trong phòng; trùng thì thêm số phía sau. */
-  freeName(name, self) {
-    const base = (!hasBad(name) && cleanName(name)) || "Ẩn danh";
-    let n = base;
-    for (let i = 2; this.g.players.some((p) => p !== self && norm(p.name) === norm(n)); i++) n = `${base.slice(0, NAME_MAX - 3).trim()} ${i}`;
-    return n;
-  }
-  /** Đổi tên và ảnh, chỉ khi không có ván đang chạy để cả bàn không nhầm người. */
-  setProfile(p, { name, avatar, photo, pid }) {
-    const g = this.g;
-    if (!p || (g.phase !== "LOBBY" && g.phase !== "END_GAME")) return;
-    p.name = this.freeName(name, p);
-    Object.assign(p, { avatar: faceIndex(avatar), photo: photo || "", pid: g.players.some((x) => x !== p && x.pid === pid) ? "" : pid || "" });
-    this.commit();
-  }
-  seat({ name, avatar, photo, pid }) {
-    return {
-      id: uid(6), name: this.freeName(name), avatar: faceIndex(avatar), photo: photo || "", host: false,
-      pid: this.g.players.some((x) => x.pid === pid) ? "" : pid || "", // mã tài khoản, đã được máy chủ xác nhận; khách thì trống
-      connected: true, discAt: 0, inGame: false, isAlive: false, revealed: false,
-      role: null, word: null, ready: false, score: 0, hits: 0, gain: 0, wins: 0, was: 0,
-    };
-  }
-  /** who: { name, avatar, photo, pid }. Người đầu tiên làm chủ phòng. Hết chỗ thì trả về null. */
-  addPlayer(who) {
-    const g = this.g;
-    if (g.players.length >= MAX_PLAYERS) return null;
-    const p = this.seat(who);
-    // Rời phòng rồi vào lại bằng đúng tên cũ thì lấy lại điểm.
-    const old = g.past[norm(p.name)];
-    if (old) { Object.assign(p, old); delete g.past[norm(p.name)]; }
-    g.players.push(p);
-    this.ensureHost(Date.now());
-    this.commit();
-    return p;
-  }
-  /** Người chơi nối lại, hoặc vừa mất kết nối. */
-  back(id) { const p = this.find(id); if (p) { Object.assign(p, { connected: true, discAt: 0 }); this.ensureHost(Date.now()); this.commit(); } }
-  drop(id) { const p = this.find(id); if (p?.connected) { Object.assign(p, { connected: false, discAt: Date.now() }); this.commit(); } }
-  /** Tự rời phòng, hoặc bị mời ra. */
-  leave(id) {
-    const p = this.find(id);
-    if (!p) return;
-    Object.assign(p, { connected: false, discAt: 1 });
-    this.removePlayer(id);
-    this.ensureHost(Date.now());
-  }
-  /** Giữ lại những người thỏa điều kiện; ai đi thì ghi nhớ điểm theo tên, phòng khi họ quay lại. */
-  keep(ok) {
-    const g = this.g;
-    g.players.filter((p) => !ok(p) && (p.score || p.wins)).forEach((p) => { g.past = { ...g.past, [norm(p.name)]: { score: p.score, wins: p.wins || 0 } }; });
-    g.players = g.players.filter(ok);
-  }
-  /** Thứ hạng: nhiều điểm hơn đứng trên, bằng điểm thì xét số ván thắng, vẫn bằng thì đồng hạng. */
-  rank(p) {
-    const above = (x) => x.score > p.score || (x.score === p.score && (x.wins || 0) > (p.wins || 0));
-    return 1 + this.g.players.filter(above).length;
-  }
-  resetScores() {
-    const g = this.g;
-    g.players.forEach((p) => Object.assign(p, { score: 0, wins: 0, was: 0 }));
-    Object.assign(g, { games: 0, past: {} });
-    this.commit();
-  }
-  removePlayer(id) {
-    const g = this.g;
-    const p = this.find(id);
-    if (!p) return;
-    if (p.inGame && p.isAlive && g.phase !== "LOBBY" && g.phase !== "END_GAME") this.kill(p);
-    else if (!p.inGame || g.phase === "LOBBY" || g.phase === "END_GAME") this.keep((x) => x !== p);
-    this.capCheats();
-    this.commit();
-  }
   capCheats() {
     const g = this.g;
     g.settings.cheats = Math.min(g.settings.cheats, maxCheats(Math.max(3, g.players.length), g.settings));
@@ -222,8 +89,6 @@ class GameEngine {
     this.capCheats();
     this.commit();
   }
-
-  setBusy(busy, error = "", job = "") { Object.assign(this.g, { busy, busyAt: busy ? Date.now() : 0, error, job }); this.commit(); }
 
   /** Máy chủ nhờ AI nghĩ cặp từ cho ván mới. */
   think(hint) {
@@ -392,32 +257,16 @@ class GameEngine {
   }
   finish(winner, how) {
     const g = this.g;
-    g.games = (g.games || 0) + 1;
-    g.players.forEach((p) => { p.was = g.games > 1 ? this.rank(p) : 0; });
-    g.players.filter((p) => p.inGame).forEach((p) => {
-      const won = p.role === winner || (winner === "cheat" && how === "outnumber" && p.role === "white" && p.isAlive);
-      p.won = won;
-      if (won) p.wins = (p.wins || 0) + 1;
+    this.reward(
+      (p) => p.role === winner || (winner === "cheat" && how === "outnumber" && p.role === "white" && p.isAlive),
       // Thắng: Trung Thực +2, Gian Lận +3 (lật kèo +2), Mũ Trắng và Kẻ Hề +3. Sống sót khi thắng +1. Mỗi lần góp phiếu loại đúng Kẻ Gian Lận hoặc Mũ Trắng +1.
-      p.gain = (won ? (p.role === "honest" || (p.role === "cheat" && how === "comeback") ? 2 : 3) : 0) + (won && p.isAlive ? 1 : 0) + p.hits;
-      p.score += p.gain;
-    });
+      (p, won) => (won ? (p.role === "honest" || (p.role === "cheat" && how === "comeback") ? 2 : 3) : 0) + (won && p.isAlive ? 1 : 0) + p.hits,
+    );
     g.end = { winner, how, honest: g.pair.civilianWord, cheat: g.pair.impostorWord, guesses: g.guessed, titles: awardTitles(g.players) };
     g.phase = "END_GAME";
     this.setTimer(0);
-    // Chỉ người có tài khoản được cộng vào bảng xếp hạng chung.
-    this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won ? 1 : 0]) });
   }
-  toLobby() {
-    const g = this.g;
-    g.players.forEach((p) => Object.assign(p, { inGame: false, isAlive: false, revealed: false, role: null, word: null, ready: false }));
-    Object.assign(g, { phase: "LOBBY", pair: null, topic: "", end: null, reso: null, guessed: [], votes: {}, candidates: null, error: "" });
-    this.keep((p) => p.connected);
-    this.ensureHost(Date.now());
-    this.capCheats();
-    this.setTimer(0);
-    this.commit();
-  }
+  reset() { return { pair: null, topic: "", guessed: [] }; }
 
   /** Loại người rời trận hoặc mất kết nối quá lâu mà không làm treo lượt. */
   kill(p) {
@@ -432,29 +281,12 @@ class GameEngine {
     if (g.phase === "ROLE_REVEAL" && this.alive().every((x) => x.ready)) this.startDiscussion();
   }
 
-  /** Lệnh của chủ phòng. Trả về true nếu đây là lệnh loại đó. */
-  command(p, type, data) {
-    const g = this.g;
-    const idle = g.phase === "LOBBY" || g.phase === "END_GAME";
-    const run = {
-      SETTINGS: () => { if (idle) this.setSettings(data); },
-      BUSY: () => { if (idle) this.setBusy(!!data?.on, data?.on ? "" : text(data?.error, 200)); },
-      THINK: () => { if (idle) this.think(data); },
-      DEAL: () => { if (idle && !g.job) this.dealChecked(data); },
-      LOBBY: () => { if (g.phase === "END_GAME") this.toLobby(); },
-      RESET: () => { if (idle) this.resetScores(); },
-      CROWN: () => { const to = this.find(data); if (to?.connected) this.crown(to); },
-      KICK: () => {
-        const who = this.find(data);
-        if (!who || who === p || g.phase !== "LOBBY") return;
-        this.events.push({ t: "kick", id: who.id, why: "Chủ phòng đã mời bạn ra khỏi phòng." });
-        this.leave(who.id);
-      },
-      CLOSE: () => this.events.push({ t: "close", why: "Chủ phòng đã giải tán phòng." }),
+  orders(idle) {
+    return {
+      BUSY: (data) => { if (idle) this.setBusy(!!data?.on, data?.on ? "" : text(data?.error, 200)); },
+      THINK: (data) => { if (idle) this.think(data); },
+      DEAL: (data) => { if (idle && !this.g.job) this.dealChecked(data); },
     };
-    if (!Object.hasOwn(run, type)) return false;
-    if (p.host) run[type]();
-    return true;
   }
 
   /** Thao tác từ một người chơi. Kiểm tra mọi quyền ở đây, không tin dữ liệu gửi lên. */
@@ -471,24 +303,13 @@ class GameEngine {
       g.clues.push({ round: g.round, wave: g.wave, id: p.id, text: line });
       this.nextTurn();
     } else if (type === "CHAT" && g.phase === "DISCUSSION" && p.isAlive) {
-      const line = censor(text(data, 160));
-      if (!line || Date.now() - (p.lastChat || 0) < 400) return;
-      p.lastChat = Date.now();
-      g.chat = [...g.chat, { n: ++g.chatNo, round: g.round, id: p.id, text: line }].slice(-60);
+      if (!this.say(p, data)) return;
     } else if (type === "GHOST" && this.ghosts(id)) {
-      const line = censor(text(data, 160));
-      if (!line || Date.now() - (p.lastChat || 0) < 400 || tellsWord(line, p.word)) return;
-      p.lastChat = Date.now();
-      // Đánh số riêng, để số thứ tự chat chung không để lộ người bị loại đang nhắn.
-      g.ghostNo = (g.ghostNo || 0) + 1;
-      g.ghost = [...(g.ghost || []), { n: g.ghostNo, id: p.id, text: line }].slice(-60);
+      if (!this.sayGhost(p, data)) return;
     } else if (type === "EMOTE" && g.phase === "DISCUSSION" && p.isAlive) {
       // Chỉ trong lúc một người khác đang tới lượt gợi ý.
       const speaker = g.order[g.turn];
-      if (!speaker || speaker === p.id || !Object.hasOwn(EMOTES, data) || Date.now() - (p.lastEmote || 0) < EMOTE_GAP - 300) return;
-      p.lastEmote = Date.now();
-      g.emoteNo = (g.emoteNo || 0) + 1;
-      g.emotes = [...(g.emotes || []), { n: g.emoteNo, id: p.id, k: data, at: Date.now() }].slice(-12);
+      if (!speaker || speaker === p.id || !this.emote(p, data)) return;
     } else if (type === "EMERGENCY" && g.phase === "DISCUSSION" && p.isAlive) {
       this.startVoting();
     } else if (type === "VOTE" && g.phase === "VOTING" && p.isAlive) {
@@ -514,47 +335,8 @@ class GameEngine {
     else if (g.phase === "RESOLUTION") this.afterVote();
     else if (g.phase === "COMEBACK") this.missed();
   }
-
-  /** Lúc sớm nhất cần gọi tick() lại. */
-  wakeAt() {
-    const g = this.g;
-    const at = g.deadline ? [g.deadline] : [];
-    if (g.busy) at.push(g.busyAt + BUSY_MS);
-    g.players.forEach((p) => {
-      if (p.connected) return;
-      if (p.host && g.players.some((x) => x.connected)) at.push(p.discAt + HOST_GRACE_MS);
-      if (this.waitedOn(p)) at.push(p.discAt + GRACE_MS);
-    });
-    return at.length ? Math.min(...at) : Infinity;
-  }
-  /** Người này mất kết nối thì có đang bị tính giờ không. */
-  waitedOn(p) { const { phase } = this.g; return phase === "LOBBY" || !p.inGame || (p.isAlive && phase !== "END_GAME"); }
-  tick(now) {
-    const g = this.g;
-    if (g.busy && now >= g.busyAt + BUSY_MS) this.setBusy(false, "AI nghĩ quá lâu. Bấm thử lại nhé.");
-    for (const p of [...g.players]) {
-      if (p.connected || now - p.discAt < GRACE_MS || !this.waitedOn(p)) continue;
-      if (g.phase === "LOBBY" || !p.inGame) this.keep((x) => x !== p); else this.kill(p);
-      this.commit();
-    }
-    this.ensureHost(now);
-    if (g.deadline && now >= g.deadline) { this.timeout(); this.commit(); }
-  }
-  /** Cả phòng vừa vắng mặt ms mili giây (mất mạng, cập nhật máy chủ): dời mọi mốc giờ, coi như ván tạm dừng. */
-  shift(ms) {
-    const g = this.g;
-    if (g.deadline) g.deadline += ms;
-    if (g.busy) g.busyAt += ms;
-    g.players.forEach((p) => { if (!p.connected) p.discAt += ms; });
-  }
   /** Gói riêng cho một người. Chỉ Mũ Trắng và Kẻ Hề được biết vai của mình. */
   secret(p) { return { word: p.word || "", clown: p.role === "clown" }; }
-  /** Thông tin treo ở mục Tìm phòng; null nếu là phòng riêng. */
-  info() {
-    const g = this.g;
-    const host = g.players.find((p) => p.host);
-    return g.settings.open && host ? { host: host.name, avatar: host.avatar, n: g.players.length, playing: g.phase !== "LOBBY" } : null;
-  }
 }
 
 export { GameEngine, SCHEMA, awardTitles };

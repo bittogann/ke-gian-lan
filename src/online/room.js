@@ -4,7 +4,7 @@
  * mọi thứ về ván đi qua các hàm ghi ở đầu src/game/engine.js. Thêm tính năng thì không cần sửa tệp này.
  */
 import { DurableObject } from "cloudflare:workers";
-import { GameEngine } from "../game/engine.js";
+import { gameOf, openGame, swapGame } from "../game/games.js";
 import { runJob } from "../game/jobs.js";
 import { BUILD } from "./build.js";
 import { award, count, forget, list, logError, profileOf } from "./data.js";
@@ -33,7 +33,7 @@ export class Room extends DurableObject {
 
   /* ── Lưu và khôi phục ── */
 
-  /** r: { code, seats: { mã người chơi: { hash, seq } }, kicked, emptyAt, pending, listed }. */
+  /** r: { code, game: tên game đang chơi, seats: { mã người chơi: { hash, seq } }, kicked, emptyAt, pending, listed }. */
   async load() {
     const saved = await this.ctx.storage.get("room");
     this.r = saved?.room || null;
@@ -41,12 +41,12 @@ export class Room extends DurableObject {
     this.photos = null;
     if (!this.r) return;
     try {
-      this.game = new GameEngine(saved.game, this.r.code);
+      this.game = openGame(this.r.game, saved.game, this.r.code);
       this.game.view();
     } catch (e) {
       // Bản mới không đọc được ván cũ: giữ phòng và người, bắt đầu lại từ phòng chờ.
       this.complain("load", e);
-      this.game = new GameEngine({ schema: 0, g: saved.game?.g || {} }, this.r.code);
+      this.game = openGame(this.r.game, { schema: 0, g: saved.game?.g || {} }, this.r.code);
     }
   }
   complain(where, e) {
@@ -55,8 +55,9 @@ export class Room extends DurableObject {
   }
   /** Lưu trước, phát sau: máy chủ khởi động lại lúc nào cũng tiếp tục đúng chỗ mọi người đã thấy. */
   async commit() {
-    const { game, r } = this;
+    const { r } = this;
     if (!r) return;
+    let { game } = this;
     const events = game.events.splice(0);
     for (const ev of events) {
       if (ev.t === "result" && ev.rows.length > 1) r.pending.push({ game: ev.game, rows: ev.rows });
@@ -65,6 +66,10 @@ export class Room extends DurableObject {
         if (r.seats[ev.id]) r.kicked = [...r.kicked, r.seats[ev.id].hash, r.seats[ev.id].uid].filter(Boolean).slice(-100);
         delete r.seats[ev.id];
         this.of(ev.id).forEach((ws) => { send(ws, { t: "REJECT", why: ev.why }); shut(ws, 4001, "kick"); });
+      } else if (ev.t === "game" && gameOf(ev.name) === ev.name) {
+        // Đổi game trong phòng chờ: cùng phòng, cùng người, khác luật.
+        game = this.game = swapGame(game, ev.name);
+        r.game = ev.name;
       } else if (ev.t === "close") { await this.destroy(ev.why); return; }
     }
     // Ai không còn trong phòng thì trả lại chỗ.
@@ -144,7 +149,7 @@ export class Room extends DurableObject {
       await this.load();
       if (where === "tick" && this.fails > 2) {
         // Cứ tới giờ là lỗi: đưa phòng về phòng chờ thay vì kẹt mãi.
-        this.game = new GameEngine({ schema: 0, g: this.game.g }, this.r.code);
+        this.game = openGame(this.r.game, { schema: 0, g: this.game.g }, this.r.code);
         this.fails = 0;
       }
       return false;
@@ -157,10 +162,10 @@ export class Room extends DurableObject {
   of(id) { return this.sockets().filter((ws) => ws.deserializeAttachment()?.id === id); }
 
   /** Mở phòng mới với mã này. Trả về false nếu mã đang có người dùng. */
-  async create(code, settings) {
+  async create(code, settings, name) {
     if (this.r) return false;
-    this.r = { code, seats: {}, kicked: [], emptyAt: Date.now(), used: false, pending: [], listed: null };
-    this.game = new GameEngine(null, code);
+    this.r = { code, game: gameOf(name), seats: {}, kicked: [], emptyAt: Date.now(), used: false, pending: [], listed: null };
+    this.game = openGame(name, null, code);
     this.game.setSettings(settings);
     await this.commit();
     return true;

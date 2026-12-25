@@ -67,5 +67,5 @@ try {
   if (process.argv.includes("--xem")) { mkdirSync("xem", { recursive: true }); writeFileSync("xem/index.html", page(false)); cpSync("nhac", "xem/nhac", { recursive: true }); }
   console.log(`Đã đóng gói bản ${build}.`);
   // Trên Cloudflare: luật chơi hỏng thì dừng, bản đang chạy vẫn giữ nguyên.
-  if (process.env.WORKERS_CI) execFileSync(process.execPath, ["tests/luat.mjs"], { stdio: "inherit" });
+  if (process.env.WORKERS_CI) for (const t of ["luat", "ma-soi"]) execFileSync(process.execPath, [`tests/${t}.mjs`], { stdio: "inherit" });
 } finally { rmSync(tmp, { recursive: true, force: true }); }

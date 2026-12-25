@@ -156,13 +156,13 @@ const routes = {
   },
   async "GET /api/build"() { return say(200, { build: BUILD }); },
   async "GET /api/rooms"({ db }) { return say(200, { rows: await openRooms(db) }); },
-  /** Mở phòng: { settings }. Trả về mã phòng còn trống. */
+  /** Mở phòng: { settings, game }. Trả về mã phòng còn trống. */
   async "POST /api/rooms"({ db, body, ip, env, ctx }) {
     await limit(db, `c|${ip}`, 200, 3600e3);
     ctx.waitUntil(tidy(db).catch((e) => logError(db, "tidy", e)));
     for (let i = 0; i < 6; i++) {
       const code = newCode();
-      if (await roomOf(env, code).create(code, body.settings)) return say(200, { code });
+      if (await roomOf(env, code).create(code, body.settings, body.game)) return say(200, { code });
     }
     throw new Bad(503, "Chưa mở được phòng. Hãy thử lại.");
   },

@@ -14,7 +14,7 @@ const run = (f) => new Promise((done) => {
   p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { out += d; });
   p.on("exit", (c) => { console.log(`\n${c ? "✗" : "✓"} ${f}\n${c ? out : out.trim().split("\n").at(-1)}`); done(c); });
 });
-const codes = [...await Promise.all(["luat", "phong", "tai-khoan"].map(run)), ...await Promise.all(["choi", "tai-khoan-man-hinh"].map(run)), await run("cap-nhat")];
+const codes = [...await Promise.all(["luat", "ma-soi", "phong", "tai-khoan"].map(run)), ...await Promise.all(["choi", "tai-khoan-man-hinh"].map(run)), await run("ma-soi-man-hinh"), await run("cap-nhat")];
 await srv.stop(); rmSync(data, { recursive: true, force: true });
 const n = codes.filter(Boolean).length;
 console.log(n ? `\n${n} bài hỏng` : "\nTất cả đều đạt");

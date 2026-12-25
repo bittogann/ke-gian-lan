@@ -16,7 +16,7 @@ try {
     await p.getByRole("dialog").getByRole("button", { name: "Lưu" }).click();
   };
   const sent = []; h.on("request", (r) => sent.push(r.postData() || ""));
-  await tap(h, "Tạo phòng"); if (await h.locator("#player-name").count()) await tap(h, "Tạo tài khoản"); else await tap(h, "Tạo tài khoản");
+  await tap(h, "Tạo phòng"); await h.getByTestId("game-spy").click(); if (await h.locator("#player-name").count()) await tap(h, "Tạo tài khoản"); else await tap(h, "Tạo tài khoản");
   await register(h, `chu${X}`, `Chủ ${X}`, pix);
   ok(!sent.join().includes("matkhau1") && !(await h.evaluate(() => JSON.stringify(localStorage))).includes("matkhau1"), "mật khẩu gốc không rời khỏi máy, không bị lưu lại");
   await tap(h, "Mở phòng"); await h.getByText("chạm để mời").waitFor(); const code = await h.getByTestId("code").textContent();
@@ -38,7 +38,7 @@ try {
   await y.reload(); await tap(y, "Tìm phòng"); await y.fill("#find-code", "ZZZZZ"); await tap(y, /^Vào$/); await tap(y, "Vào phòng"); await y.getByText("không còn mở").waitFor(); ok(1, "mã phòng sai: báo rõ, không treo");
   if (process.env.KGL_ADMIN) {
     const q = await device(b, url, "Quản trị", { store: { acct: "" } });
-    await tap(q, "Tạo phòng"); await tap(q, /^Tạo tài khoản/); await tap(q, "Đã có tài khoản"); await q.fill("#user", "bittogan"); await q.fill("#pass", process.env.KGL_ADMIN); await q.keyboard.press("Enter");
+    await tap(q, "Tạo phòng"); await q.getByTestId("game-spy").click(); await tap(q, /^Tạo tài khoản/); await tap(q, "Đã có tài khoản"); await q.fill("#user", "bittogan"); await q.fill("#pass", process.env.KGL_ADMIN); await q.keyboard.press("Enter");
     await q.getByTestId("who").waitFor(); await tap(q, "Quay lại"); await tap(q, "Cài đặt"); await tap(q, /^Quản trị$/); await q.getByText(/Báo cáo/).first().waitFor();
     ok(1, "quản trị đăng nhập lần đầu bằng khóa đặt trên máy chủ, mở được trang quản trị");
   }

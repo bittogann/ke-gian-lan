@@ -1,6 +1,6 @@
 # Kẻ Gian Lận
 
-Game tiệc tùng online tiếng Việt. Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
+Game tiệc tùng online tiếng Việt, gồm hai game: Gián Điệp và Ma Sói. Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
 
 ## Cấu trúc: đổi tính năng thì sửa ở đâu
 
@@ -12,11 +12,22 @@ Game tiệc tùng online tiếng Việt. Mã nguồn ở GitHub, Cloudflare tự
 | `migrations/` | Các bảng dữ liệu | Chỉ thêm tệp mới, không sửa tệp cũ. Máy chủ tự chạy tệp mới |
 | `nhac/` | Nhạc | Thay hoặc thêm tệp mp3 |
 
-Thêm một thao tác mới cho người chơi chỉ cần hai chỗ: xử lý trong `act()` của `src/game/engine.js`, và gọi `ctl.act("TEN_THAO_TAC", dữ_liệu)` ở giao diện. Nền online chuyển đi mà không cần biết đó là gì.
+Hai game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
+
+| | Luật | Màn hình |
+|---|---|---|
+| Phần chung | `src/game/table.js` | `src/ui/chung.jsx`, `src/ui/KeGianLan.jsx` |
+| Gián Điệp | `src/game/engine.js`, `config.js`, `ai.js` | `src/ui/KeGianLan.jsx` |
+| Ma Sói | `src/game/wolf.js`, `wolf-config.js` | `src/ui/MaSoi.jsx`, hình các vai ở `src/ui/vai.jsx` |
+
+- **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
+- **Thêm game thứ ba:** viết một lớp kế thừa `Table`, ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
+
+Thêm một thao tác mới cho người chơi chỉ cần hai chỗ: xử lý trong `act()` của `src/game/engine.js` hoặc `wolf.js`, và gọi `ctl.act("TEN_THAO_TAC", dữ_liệu)` ở giao diện. Nền online chuyển đi mà không cần biết đó là gì.
 
 Ba quy tắc giữ cho việc cập nhật an toàn:
 
-1. Đổi cấu trúc dữ liệu của ván (bỏ hoặc đổi nghĩa một trường) thì tăng `SCHEMA` trong `src/game/engine.js`. Phòng đang mở sẽ về phòng chờ, giữ người, điểm và cài đặt. Chỉ thêm trường mới có giá trị mặc định thì không cần.
+1. Đổi cấu trúc dữ liệu của ván (bỏ hoặc đổi nghĩa một trường) thì tăng `SCHEMA` trong tệp luật của game đó. Phòng đang mở sẽ về phòng chờ, giữ người, điểm và cài đặt. Chỉ thêm trường mới có giá trị mặc định thì không cần.
 2. Cần thêm bảng hoặc cột thì tạo tệp mới trong `migrations/`, chỉ thêm, không xóa hay đổi tên cái đang dùng.
 3. Từ khóa và vai trò chỉ được đưa vào `secret()` hoặc `viewFor()`, không bao giờ vào `view()`.
 
@@ -65,7 +76,7 @@ Cần Node.js 22 trở lên.
     npm install
     npm run dev        # mở http://localhost:8787
     npx playwright-core install chromium   # một lần, để chạy bài thử bằng trình duyệt
-    npm test           # khoảng 4 phút; máy Mac/Windows đặt biến CHROMIUM nếu trình duyệt nằm chỗ khác
+    npm test           # khoảng 5 phút; máy Mac/Windows đặt biến CHROMIUM nếu trình duyệt nằm chỗ khác
 
 ## AI tạo từ khóa
 

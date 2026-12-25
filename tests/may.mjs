@@ -51,7 +51,7 @@ export async function device(b, url, name, { code = "", width = 375, height = 66
 export const tap = (p, name) => p.getByRole("button", { name }).first().click();
 export async function room(b, url, names, opt = {}) {
   const h = await device(b, url, "Chủ", opt);
-  await tap(h, "Tạo phòng"); await h.fill("#player-name", "Chủ"); await tap(h, "Mở phòng");
+  await tap(h, "Tạo phòng"); await h.getByTestId(`game-${opt.game || "spy"}`).click(); await h.fill("#player-name", "Chủ"); await tap(h, "Mở phòng");
   await h.getByText("chạm để mời").waitFor();
   h.code = await h.getByTestId("code").textContent();
   const rest = [];
