@@ -51,7 +51,7 @@ class GameEngine extends Table {
       game: this.kind, rid: g.rid, gid: g.gid, code: g.code, wave: g.wave, waveIn: g.waveIn, clues: g.clues, chat: g.chat, phase: g.phase, round: g.round, topic: g.phase === "LOBBY" ? "" : g.topic,
       settings: { cheats: g.settings.cheats, minutes: g.settings.minutes, voteSec: g.settings.voteSec, waves: g.settings.waves, open: !!g.settings.open, white: !!g.settings.white, clown: !!g.settings.clown },
       white: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "white"), // chỉ cho biết ván có Mũ Trắng, không cho biết là ai
-      emotes: this.freshEmotes(),
+      emotes: this.freshEmotes(), throws: this.freshThrows(),
       games: g.games || 0, // số ván đã xong từ khi mở phòng hoặc từ lần chơi lại từ 0
       clown: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "clown"),
       asker: g.phase === "COMEBACK" ? g.asker : null,
@@ -99,7 +99,9 @@ class GameEngine extends Table {
     this.events.push({ t: "job", id: g.job, name: "pair", data: { hint: text(hint, 60), used: g.used } });
   }
   /** Kết quả của một việc đã nhờ. Việc cũ đã bị bỏ thì không làm gì. */
-  done(id, { pair, error, keyUntil }) {
+  done(id, result) {
+    if (super.done(id, result)) return;
+    const { pair, error, keyUntil } = result;
     const g = this.g;
     if (!g.busy || g.job !== id) return;
     g.keyUntil = keyUntil || 0;
@@ -134,10 +136,10 @@ class GameEngine extends Table {
     g.players.forEach((p) => {
       p.role = p.id === white ? "white" : p.id === clown ? "clown" : bad.has(p.id) ? "cheat" : "honest";
       p.word = p.id === white ? WHITE : bad.has(p.id) ? pair.impostorWord : pair.civilianWord;
-      Object.assign(p, { inGame: true, isAlive: true, revealed: false, ready: false, hits: 0, gain: 0, won: false, st: { hit: 0, miss: 0, got: 0, held: 0, slow: 0 } });
+      Object.assign(p, { inGame: true, isAlive: true, revealed: false, left: false, ready: false, hits: 0, gain: 0, won: false, st: { hit: 0, miss: 0, got: 0, held: 0, slow: 0 } });
     });
     Object.assign(g, {
-      gid: g.gid + 1, wave: 0, clues: [], chat: [], ghost: [], ghostNo: 0, emotes: [],
+      gid: g.gid + 1, began: Date.now(), wave: 0, clues: [], chat: [], ghost: [], ghostNo: 0, emotes: [], throws: [],
       pair, topic: pair.topic, round: 0, votes: {}, candidates: null, reso: null, end: null, guessed: [], asker: null, order: [], turn: 0, ...freshLog(),
       phase: "ROLE_REVEAL",
     });
@@ -275,8 +277,7 @@ class GameEngine extends Table {
   /** Loại người rời trận hoặc mất kết nối quá lâu mà không làm treo lượt. */
   kill(p) {
     const g = this.g;
-    p.isAlive = false;
-    p.revealed = true;
+    Object.assign(p, { isAlive: false, revealed: true, left: true });
     noteGone(g, p.id, false);
     if (g.phase === "RESOLUTION" || g.phase === "COMEBACK") return;
     delete g.votes[p.id];
@@ -299,6 +300,7 @@ class GameEngine extends Table {
     const g = this.g;
     const p = this.find(id);
     if (!p || this.command(p, type, data)) return;
+    if (type === "THROW") { if (this.toss(p, data)) this.commit(); return; }
     if (!p.inGame) return;
     if (type === "READY" && g.phase === "ROLE_REVEAL" && p.isAlive && !p.ready) {
       p.ready = true;

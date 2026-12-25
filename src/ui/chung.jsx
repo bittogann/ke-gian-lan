@@ -6,8 +6,9 @@ import React, { useId, useState, useEffect, useRef } from "react";
 import { Ban, Flag, AlertTriangle, ArrowLeft, Crown, Eye, EyeOff, Fingerprint, Loader2, Minus, Plus, Send, Settings, Trophy, UserPlus, X,
 } from "lucide-react";
 
-import { CLOWN, EMOTES, cleanName, EMOTE_GAP, WHITE, faceIndex, rnd, shuffle, tellsWord } from "../game/config.js";
+import { CLOWN, EMOTES, cleanName, EMOTE_GAP, COINS, GIFT, START_COINS, TOSSES, TOSS_GAP, WHITE, faceIndex, rnd, shuffle, tellsWord } from "../game/config.js";
 import { MOTION } from "./chuyen-dong.jsx";
+import { Coin, SCENE, TOSS_CSS, TOSS_STILL, TossIcon } from "./cam-xuc.jsx";
 import { ROLES } from "../game/wolf-config.js";
 import { FriendlyError } from "../game/ai.js";
 
@@ -350,6 +351,31 @@ const Sound = {
   dawn() { [392, 494, 587, 784].forEach((f, i) => this.tone(f, i * 0.16, 0.3, "triangle", 0.14)); },
   /** Nổ sau 0,45 giây, đúng lúc nòng súng trên hình lóe lửa. */
   shot() { this.tone(190, 0.45, 0.35, "sawtooth", 0.3, 40); this.tone(90, 0.47, 0.4, "square", 0.25, 30); },
+  /** Tiếng xì ngắn, cho cà chua vỡ và tiếng vỗ tay. */
+  hiss(at, dur, vol, freq) {
+    const loud = vol * (PREFS.vol / 80);
+    if (loud <= 0 || !this.ctx || this.ctx.state !== "running") return;
+    const { ctx } = this;
+    if (!this.noise) { this.noise = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const t = ctx.currentTime + at;
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
+    const band = ctx.createBiquadFilter(); band.type = "bandpass"; band.frequency.value = freq; band.Q.value = 0.8;
+    const g = ctx.createGain(); g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(band).connect(g).connect(ctx.destination);
+    src.start(t); src.stop(t + dur);
+  },
+  /** Khớp với hoạt hình trong cam-xuc.jsx: cà chua chạm mặt ở 0,55 giây, tay vỗ mỗi 0,34 giây. */
+  toss(k) {
+    if (k === "egg") { this.tone(260, 0, 0.5, "sine", 0.06, 720); this.hiss(0.54, 0.05, 0.5, 2600); this.hiss(0.58, 0.18, 0.4, 900); }
+    else if (k === "water") { this.tone(260, 0, 0.5, "sine", 0.06, 720); this.tone(420, 0.54, 0.08, "sine", 0.2, 120); this.hiss(0.55, 0.45, 0.45, 1200); }
+    else if (k === "slipper") { for (let i = 0; i < 3; i++) this.hiss(i * 0.17, 0.09, 0.12, 900); this.hiss(0.54, 0.09, 0.9, 1300); this.tone(320, 0.54, 0.09, "square", 0.12, 90); }
+    else if (k === "cake") { this.tone(200, 0, 0.5, "sine", 0.06, 420); this.hiss(0.54, 0.26, 0.45, 420); this.tone(120, 0.54, 0.22, "sine", 0.25, 50); }
+    else if (k === "heart") [659, 784, 988, 1319].forEach((f, i) => this.tone(f, 0.05 + i * 0.13, 0.22, "sine", 0.12));
+    else if (k === "kiss") { this.tone(500, 0.4, 0.12, "sine", 0.16, 1700); this.hiss(0.5, 0.05, 0.35, 3000); this.tone(1319, 0.75, 0.2, "sine", 0.07); }
+    else if (k === "tomato") { this.tone(260, 0, 0.5, "sine", 0.06, 720); this.hiss(0.54, 0.2, 0.5, 700); this.tone(180, 0.54, 0.2, "sine", 0.28, 50); }
+    else if (k === "clap") for (let i = 0; i < 5; i++) this.hiss(0.28 + i * 0.34, 0.07, 0.42, 1500);
+    else if (k === "doubt") { this.tone(300, 0.1, 0.16, "triangle", 0.13, 280); this.tone(300, 0.34, 0.34, "triangle", 0.15, 520); }
+  },
   lose() { [440, 370, 311, 220].forEach((f, i) => this.tone(f, i * 0.16, 0.28, "sawtooth", 0.08)); },
 };
 const buzz = (p) => { if (!PREFS.buzz) return; try { navigator.vibrate?.(p); } catch { /* máy không rung được */ } };
@@ -554,7 +580,7 @@ const CSS = `
 .kgl .intro.run .i-shake{animation:ishake .3s 8.44s}@keyframes ishake{20%{transform:translate(-5px,3px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-3px,-2px)}80%{transform:translate(2px,2px)}}
 .kgl .intro.run .i-tag{animation:itag .4s 8.6s both}.kgl .intro.run footer{animation:iup .45s 8.85s both cubic-bezier(.3,1.4,.5,1)}.kgl .intro.run .i-gear{animation:iin .3s 9s both}
 @keyframes itag{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes iup{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:none}}@keyframes iin{from{opacity:0}to{opacity:1}}@keyframes iout{from{opacity:1}to{opacity:0}}
-${MOTION}@media (prefers-reduced-motion:reduce){.kgl .intro.run .i-shake,.kgl .intro.run .i-flash{animation:none}.kgl .emos .emo.emo{animation:none!important}.kgl *:not(.intro.run *){animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+${MOTION}${TOSS_CSS}@media (prefers-reduced-motion:reduce){${TOSS_STILL}.kgl .intro.run .i-shake,.kgl .intro.run .i-flash{animation:none}.kgl .emos .emo.emo{animation:none!important}.kgl *:not(.intro.run *){animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 `;
 
 const GLASS = "bg-slate-900/75 backdrop-blur-xl border border-white/10 rounded-2xl";
@@ -625,6 +651,142 @@ function PlayerActions({ p, crown }) {
         <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" onClick={() => people.report(p)}><Flag size={18} />Báo cáo</Btn>
       </div>
     </div>
+  );
+}
+
+/** Hàng nút thả vào một người. Lúc không được thả thì không hiện gì. */
+let tossedAt = 0; // chung cho mọi bảng, để đóng bảng này mở bảng khác vẫn phải chờ đủ
+function TossRow({ p, onDone }) {
+  const people = React.useContext(People);
+  const [, wake] = useState(0);
+  const wait = tossedAt + TOSS_GAP - Date.now();
+  useEffect(() => { if (wait <= 0) return undefined; const t = setTimeout(() => wake((n) => n + 1), wait + 20); return () => clearTimeout(t); }, [wait > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!people?.toss || !people.tossable(p)) return null;
+  return (
+    <div role="group" aria-label={`Thả vào ${p.name}`} data-testid="toss-row" className={`flex flex-wrap justify-center gap-x-0.5 gap-y-2 ${wait > 0 ? "[&>[data-toss]]:opacity-40" : ""}`}>
+      {Object.entries(TOSSES).filter(([k, x]) => !x.price || people.purse?.items[k] > 0).map(([k, { name, price }]) => (
+        <button key={k} type="button" data-toss={k} disabled={wait > 0} onClick={() => { tossedAt = Date.now(); people.toss(p.id, k); onDone(); }} className="relative w-[64px] py-1 active:scale-90 transition-transform text-[12px] font-bold whitespace-nowrap">
+          <TossIcon k={k} className="w-12 h-12 mx-auto mb-1" />{name}
+          {price && <span data-testid="left" aria-label={`còn ${people.purse.items[k]} cái`} className="absolute top-0 right-0 min-w-[22px] h-[22px] px-1 rounded-full border-2 border-[#0B0B0F] bg-white text-[#0B0B0F] text-[12px] leading-[18px] tabular-nums">{people.purse.items[k]}</span>}
+        </button>
+      ))}
+      {people.shop && <button type="button" onClick={() => { Sound.tap(); people.shop(); }} className="w-[64px] py-1 active:scale-90 transition-transform text-[12px] font-bold whitespace-nowrap"><Coin size={48} className="mx-auto mb-1" />Mua thêm</button>}
+    </div>
+  );
+}
+/** Bảng mở ra khi chạm vào một người. */
+const PersonSheet = ({ p, crown, onClose }) => (
+  <Sheet title={p.name} onClose={onClose}>
+    <Face i={p.avatar} className="w-28 h-28 mx-auto mb-2" />
+    <TossRow p={p} onDone={onClose} />
+    <PlayerActions p={p} crown={crown} />
+  </Sheet>
+);
+
+/**
+ * Lớp phủ diễn đồ ném, thả tim, vỗ tay… lên đúng ô của người bị thả, trên máy của cả phòng. Không chặn thao tác nào.
+ * Ô người chơi đánh dấu bằng data-who. Ô đang bị cuộn khuất hoặc bị bảng khác che thì hiện mặt người đó ở phía trên.
+ */
+const hits = (k) => ["tomato", "egg", "water", "slipper", "cake"].includes(k); // món bay tới đập vào mặt
+function TossLayer({ view, me }) {
+  const [live, setLive] = useState([]);
+  const box = useRef(null);
+  const list = view.throws || [];
+  const seen = useRef(list.reduce((m, x) => Math.max(m, x.n), 0));
+  const timers = useRef([]);
+  const tops = useRef(0); // số khung đang hiện ở phía trên, để cái sau đứng cạnh cái trước
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useEffect(() => {
+    const fresh = list.filter((x) => x.n > seen.current);
+    if (!fresh.length) return;
+    seen.current = Math.max(...fresh.map((x) => x.n));
+    const o = box.current.getBoundingClientRect();
+    const k = box.current.offsetWidth / o.width; // cỡ chữ lớn phóng to cả khung
+    /** Tâm và bề rộng khuôn mặt của một người trên màn hình này, null nếu không nhìn thấy. */
+    const spot = (id) => {
+      for (const tile of document.querySelectorAll(`[data-who="${id}"]`)) {
+        const face = tile.querySelector("svg[viewBox='0 -4 100 104']");
+        const r = face.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        if (r.width && tile.contains(document.elementFromPoint(x, y))) return { face, x: (x - o.left) * k, y: (y - o.top) * k, w: r.width * k };
+      }
+      return null;
+    };
+    const calm = window.matchMedia?.("(prefers-reduced-motion:reduce)").matches;
+    const shown = fresh.map((x, i) => {
+      const at = spot(x.to);
+      const w = box.current.offsetWidth;
+      const h = box.current.offsetHeight;
+      const mid = at || { x: w / 2 + [0, 104, -104][tops.current++ % 3], y: h * 0.27, w: 76 };
+      const from = (x.by !== me && spot(x.by)) || { x: w / 2, y: h - 30 };
+      // Nhiều người thả cùng lúc vào một người thì lệch nhau một chút.
+      const nudge = at ? ((x.n % 3) - 1) * at.w * 0.16 : 0;
+      if (i < 3) Sound.toss(x.k);
+      if (x.to === me) buzz(hits(x.k) ? [0, 540, 90] : 40);
+      if (at && hits(x.k) && !calm) at.face.animate?.([{ transform: "none" }, { transform: "translateY(5px) rotate(-9deg) scale(.93)" }, { transform: "rotate(6deg)" }, { transform: "none" }], { duration: 380, delay: 540 });
+      return { ...x, x: mid.x + nudge, y: mid.y, w: mid.w, size: Math.max(58, mid.w * 1.25), dx: from.x - mid.x - nudge, dy: from.y - mid.y, bubble: !at };
+    });
+    setLive((all) => [...all, ...shown].slice(-8));
+    timers.current.push(setTimeout(() => { tops.current -= shown.filter((x) => x.bubble).length; setLive((all) => all.filter((x) => !shown.includes(x))); }, 2500));
+  }, [view.throws]); // eslint-disable-line react-hooks/exhaustive-deps
+  const who = (id) => view.players.find((p) => p.id === id);
+  const name = (id) => (id === me ? "Bạn" : who(id)?.name || "Đã rời");
+  return (
+    <div ref={box} className="absolute inset-0 z-30 overflow-hidden pointer-events-none" aria-live="polite">
+      {live.map((x) => {
+        const Scene = SCENE[x.k];
+        return Scene && (
+          <div key={x.n} data-testid="toss" data-k={x.k} data-to={x.to} data-bubble={x.bubble} className="toss absolute" style={{ left: x.x - x.size / 2, top: x.y - x.size / 2, width: x.size, height: x.size, "--nw": hits(x.k) || x.k === "kiss" ? ".6s" : ".15s" }}>
+            {x.bubble && <div className="t-pop absolute -inset-1 rounded-3xl sticker bg-[#DCEBFC] grid place-items-center"><Face i={who(x.to)?.avatar} className="w-[80%]" /></div>}
+            <Scene dx={x.dx} dy={x.dy} />
+            <div className="t-name absolute top-[94%] inset-x-[-40px] flex justify-center"><b className={`truncate rounded-full bg-[#0B0B0F] px-2 text-[12px] leading-5 ${x.bubble ? "max-w-[150px]" : "max-w-[96px]"}`}>{x.bubble ? `${name(x.by)} ${TOSSES[x.k].did} ${x.to === me ? "bạn" : name(x.to)}` : name(x.by)}</b></div>
+            {!x.bubble && <span className="sr-only">{`${TOSSES[x.k].did} ${name(x.to)}`}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Cửa hàng đồ ném. purse: { coins, items } từ máy chủ; khách thì null. */
+function Shop({ user, purse, setPurse, onAccount, onClose }) {
+  const [busy, setBusy] = useState("");
+  const [fail, setFail] = useState("");
+  const [got, setGot] = useState("");
+  useEffect(() => { if (user) Cloud.call("GET", "/shop").then(setPurse, (e) => setFail(e.message)); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  const buy = async (k) => {
+    setBusy(k); setFail("");
+    try { setPurse(await Cloud.call("POST", "/shop/buy", { k })); Sound.open(); setGot(k); } catch (e) { setFail(e.message); }
+    setBusy("");
+  };
+  return (
+    <Sheet title="Cửa hàng" onClose={onClose}>
+      {user ? (
+        <div className="flex items-center gap-3 rounded-2xl bg-[#060A12] border border-white/10 px-3 py-2">
+          <Coin size={44} />
+          <div className="flex-1 min-w-0 leading-tight"><b className="comic text-[30px]" data-testid="coins">{purse ? `${purse.coins} xu` : "…"}</b><p className="text-[13px] text-slate-300">Chơi trọn một ván được {COINS.play} xu, thắng thêm {COINS.win}.</p></div>
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-[#060A12] border border-white/10 p-3 text-center">
+          <p className="mb-3 font-semibold">Có tài khoản thì chơi xong mỗi ván được xu để mua đồ ném. Tặng sẵn {START_COINS} xu và {GIFT.tomato} quả cà chua.</p>
+          <Btn className="w-full" onClick={onAccount}>{Accounts.any() ? "Đăng nhập" : "Tạo tài khoản"}</Btn>
+        </div>
+      )}
+      {fail && <div className="mt-3"><Alert onClose={() => setFail("")}>{fail}</Alert></div>}
+      <ul className="mt-2 divide-y divide-white/10" data-testid="shop">
+        {Object.entries(TOSSES).filter(([, x]) => x.price).map(([k, { name, pack, price }]) => (
+          <li key={k} className="flex items-center gap-3 py-2">
+            <TossIcon k={k} className="w-11 h-11 shrink-0" />
+            <span className="flex-1 min-w-0 leading-tight"><b className="block">{name}</b>{user && <span key={got === k ? purse?.items[k] : 0} className={`inline-block text-[14px] text-slate-300 ${got === k ? "pop" : ""}`} data-testid={`have-${k}`}>Đang có {purse?.items[k] || 0}</span>}</span>
+            {user ? (
+              <Btn kind="blue" disabled={!!busy || !purse || purse.coins < price} onClick={() => buy(k)} aria-label={`Mua ${pack} ${name} giá ${price} xu`} className="!min-h-[44px] !px-3 !text-[15px] whitespace-nowrap mr-1">{busy === k ? <Loader2 size={18} className="animate-spin" /> : <>Mua {pack}<span className="inline-flex items-center gap-1"><Coin size={18} />{price}</span></>}</Btn>
+            ) : <span className="inline-flex items-center gap-1 font-bold whitespace-nowrap">{pack} cái <Coin size={18} />{price}</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[13px] text-slate-400">Vỗ tay và Nghi ngờ luôn miễn phí. Ván được tính khi có từ 2 tài khoản cùng chơi, kéo dài ít nhất một phút rưỡi và bạn ở lại tới cuối. Mỗi ngày nhận tối đa {COINS.day} xu.</p>
+    </Sheet>
   );
 }
 
@@ -770,23 +932,18 @@ function Grid({ players, me, tag, onKick, compact }) {
   const picked = players.find((p) => p.id === who);
   const many = compact || players.length > 9;
   return (<>
-    {picked && (
-      <Sheet title={picked.name} onClose={() => setWho(null)}>
-        <Face i={picked.avatar} className="w-32 h-32 mx-auto" />
-        <PlayerActions p={picked} crown />
-      </Sheet>
-    )}
+    {picked && <PersonSheet p={picked} crown onClose={() => setWho(null)} />}
     <div className={`grid gap-2 ${many ? "grid-cols-4" : "grid-cols-3"}`}>
       {players.map((p) => {
         const out = p.inGame && !p.isAlive;
         return (
-          <div key={p.id} className="relative rounded-2xl border-[3px] px-1 pt-1 pb-1.5 text-center bg-slate-900/75 border-white/10">
-            {p.id !== me && <button type="button" aria-label={`Xem ${p.name}`} onClick={() => { Sound.tap(); setWho(p.id); }} className="absolute inset-0 rounded-2xl" />}
+          <div key={p.id} data-who={p.id} className="relative rounded-2xl border-[3px] px-1 pt-1 pb-1.5 text-center bg-slate-900/75 border-white/10">
+            {p.id !== me && <button type="button" aria-label={`Xem ${p.name}`} onClick={() => { Sound.tap(); setWho(p.id); }} className="absolute inset-0 z-10 rounded-2xl" />}
             <Face i={p.avatar} dead={out} className={`mx-auto ${compact ? "w-11 h-11" : many ? "w-14 h-14" : "w-16 h-16"} ${out || !p.connected ? "grayscale opacity-60" : ""}`} />
             <div className="font-bold text-[13px] leading-tight truncate">{p.name}</div>
             <div className="text-[12px] leading-tight h-4 truncate text-slate-300">{!p.connected ? "Mất mạng" : tag?.(p) || (p.id === me ? "Bạn" : "")}</div>
             {p.host && <Crown size={18} className="absolute top-1 left-1 text-[#F59E0B] fill-[#F59E0B]" aria-label="Chủ phòng" />}
-            {onKick && !p.host && <button type="button" aria-label={`Xóa ${p.name}`} onClick={() => onKick(p.id)} className="absolute -top-1 -right-1 w-9 h-9 grid place-items-center"><span className="w-6 h-6 rounded-full bg-slate-700 grid place-items-center"><X size={14} /></span></button>}
+            {onKick && !p.host && <button type="button" aria-label={`Xóa ${p.name}`} onClick={() => onKick(p.id)} className="absolute z-20 -top-1 -right-1 w-9 h-9 grid place-items-center"><span className="w-6 h-6 rounded-full bg-slate-700 grid place-items-center"><X size={14} /></span></button>}
           </div>
         );
       })}
@@ -799,7 +956,7 @@ const Stepper = ({ label, value, onDown, onUp, canDown, canUp }) => (
     <div className="font-semibold">{label}</div>
     <div className="flex items-center rounded-xl bg-slate-800">
       <IconBtn label={`Giảm ${label}`} disabled={!canDown} onClick={onDown} className="disabled:opacity-30"><Minus size={20} /></IconBtn>
-      <b className="w-[76px] text-center whitespace-nowrap">{value}</b>
+      <b className="w-[64px] text-center whitespace-nowrap">{value}</b>
       <IconBtn label={`Tăng ${label}`} disabled={!canUp} onClick={onUp} className="disabled:opacity-30"><Plus size={20} /></IconBtn>
     </div>
   </div>
@@ -945,11 +1102,14 @@ function GhostForm({ word, ctl }) {
 }
 
 /** Điểm cộng dồn của cả phòng qua các ván. Sau mỗi ván có thêm điểm vừa được, vai trò và số bậc lên xuống. */
-function Ranking({ view, me }) {
-  return (
+function Ranking({ view, me, tap }) {
+  const [who, setWho] = useState(null);
+  const picked = view.players.find((p) => p.id === who);
+  return (<>
+    {picked && <PersonSheet p={picked} onClose={() => setWho(null)} />}
     <ol className="space-y-1.5" data-testid="ranking">
       {[...view.players].sort((a, b) => a.rank - b.rank).map((p) => (
-        <li key={p.id} className={`${GLASS} pl-2 pr-3 py-1 flex items-center gap-2 ${p.id === me ? "!border-[#F59E0B]" : ""}`}>
+        <li key={p.id} data-who={p.id} className={`${GLASS} relative pl-2 pr-3 py-1 flex items-center gap-2 ${p.id === me ? "!border-[#F59E0B]" : ""}`}>
           <span className="w-7 text-center font-extrabold leading-tight">
             {p.rank === 1 && p.score > 0 ? <Trophy size={18} className="text-[#F59E0B] mx-auto" aria-label="Hạng nhất" /> : p.rank}
             {p.up !== 0 && <span className={`block text-[12px] ${p.up > 0 ? "text-[#34D399]" : "text-[#FF8A8A]"}`} aria-label={`${p.up > 0 ? "Lên" : "Xuống"} ${Math.abs(p.up)} bậc`}>{p.up > 0 ? "▲" : "▼"}{Math.abs(p.up)}</span>}
@@ -960,9 +1120,11 @@ function Ranking({ view, me }) {
             <span className="block truncate text-[13px] text-slate-300">{p.role ? <b className={ROLE_TEXT[p.role]}>{ROLE_NAME[p.role]}</b> : `Thắng ${p.wins} ván`}</span>
           </span>
           {p.gain > 0 && <span className="text-[#34D399] font-bold">+{p.gain}</span>}<b className="text-xl tabular-nums min-w-[32px] text-right">{p.score}</b>
+          {tap && p.id !== me && <button type="button" aria-label={`Xem ${p.name}`} onClick={() => { Sound.tap(); setWho(p.id); }} className="absolute inset-0 rounded-2xl" />}
         </li>
       ))}
     </ol>
+  </>
   );
 }
 
@@ -998,7 +1160,7 @@ function TitleList({ view, me, titles, names }) {
 }
 
 export {
-  Medal, TierUp, TitleList,
+  Medal, TierUp, TitleList, TossRow, TossLayer, Shop, Coin,
   accountMode, readProfile,
   box, local, session, cleanUser, USER_OK, PASS_MIN, hex, hashPass, CLOUD, Cloud, Accounts, slot, own, PHOTO_FILE_MAX, PHOTO_SIDE, PHOTO_CHARS,
   cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, MUSIC_SRC, GAME_TRACKS, trackUrl, PREFS, Music, Sound, buzz, SKIN, AVATARS, HAIR, MOUTH, HEAD,

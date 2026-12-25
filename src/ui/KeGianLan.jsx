@@ -12,8 +12,8 @@ import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pe
   Play, Plus, Search, Send, Share2, Siren, Sparkles, Trophy, Users, Volume2, VolumeX, WifiOff,
 } from "lucide-react";
 
-import { CLOWN, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TITLES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
-  maxCheats, norm, withClown, withWhite, words } from "../game/config.js";
+import { CLOWN, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
+  maxCheats, norm, tossable, withClown, withWhite, words } from "../game/config.js";
 import { hasBad } from "../game/filter.js";
 import { FriendlyError, detectKey, generatePair } from "../game/ai.js";
 import { RoomLink, newSeat } from "../online/link.js";
@@ -21,7 +21,7 @@ import {
   Medal, TierUp, TitleList, accountMode, readProfile, local, session, cleanUser, USER_OK, PASS_MIN, CLOUD, Cloud, Accounts, own, cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, PREFS, Music,
   Sound, buzz, AVATARS, Face, Hero, CSS, GLASS, FIELD, Btn, IconBtn, ROLE_NAME, OpenSettings, Gear, Screen, People, muteKey, PlayerActions,
   REPORT_REASONS, ReportSheet, Sheet, useCountdown, SecretCard, ROLE_LOOK, RoleTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Chat,
-  GhostForm, Ranking, Segment,
+  Coin, GhostForm, Ranking, Segment, Shop, TossLayer, TossRow,
 } from "./chung.jsx";
 import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
 import { WolfScene } from "./vai.jsx";
@@ -148,7 +148,7 @@ function Home({ onCreate, onFind, onRules, onDev, error, clearError }) {
         </div>
       </>}
     >
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center pt-8">
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center pt-12">
         <h1 className="comic title text-center -rotate-3 text-[clamp(58px,19vw,84px)] max-[340px]:text-[44px] max-[340px]:mt-3 shrink-0" style={{ lineHeight: 1.05 }}><span className="i-w1 inline-block">Kẻ</span> <span className="i-w2 inline-block">Gian</span> <span className="i-w3 inline-block">Lận</span></h1>
         <p className="i-tag text-lg font-semibold text-[#BBD9FA] text-center mt-1 shrink-0">Ai đang nói dối giữa chúng ta?</p>
         <Hero className="w-full flex-1 min-h-[160px] max-h-[380px] mt-2" />
@@ -603,7 +603,7 @@ function Board({ view, me, onOpen }) {
           const c = view.clues.find((x) => x.wave === wave && x.id === id);
           const on = now && i === view.turn;
           return (
-            <li key={id} ref={on ? active : null} aria-current={on || undefined}>
+            <li key={id} data-who={id} ref={on ? active : null} aria-current={on || undefined}>
               <button type="button" onClick={() => { Sound.tap(); onOpen(id); }} className={`w-full h-full text-left rounded-xl border-[3px] pl-1 pr-2 py-1 flex items-center gap-1.5 min-h-[56px] active:scale-[.98] transition-transform ${on ? "border-[#F59E0B] bg-slate-800" : c ? "border-transparent bg-[#DCEBFC] text-[#0B0B0F]" : "border-dashed border-slate-700 text-slate-400"}`}>
                 <Face i={p?.avatar} dead={p && !p.isAlive} className="w-9 h-9 shrink-0" />
                 <span className="min-w-0 leading-tight">
@@ -625,6 +625,7 @@ function ClueFile({ view, me, id, onClose }) {
   const list = view.clues.filter((c) => c.id === id);
   return (
     <Sheet title={id === me ? "Gợi ý của bạn" : `Gợi ý của ${p?.name || "người đã rời"}`} onClose={onClose}>
+      {id !== me && p && <div className="mb-4 -mt-1"><TossRow p={p} onDone={onClose} /></div>}
       <div className="flex gap-4 items-start" data-testid="file">
         <Face i={p?.avatar} dead={p && !p.isAlive} className="w-20 h-20 shrink-0" />
         {list.length ? (
@@ -829,7 +830,7 @@ function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) 
       <TitleList view={view} me={me} titles={view.end.titles} names={TITLES} />
       <ReplayButton view={view} onOpen={() => setBack(true)} />
       <h3 className="font-bold mt-4 mb-2 shrink-0">Bảng xếp hạng <span className="font-medium text-slate-300">sau {view.games} ván</span></h3>
-      <Ranking view={view} me={me} />
+      <Ranking tap view={view} me={me} />
     </Screen>
     {back && <Replay view={view} onClose={() => setBack(false)} />}
   </>);
@@ -1152,6 +1153,7 @@ export default function KeGianLan() {
       players: v.players.map((p) => ({ ...p, avatar: off.includes(p.id) ? parseInt(p.avatar, 10) : p.avatar })),
       chat: v.chat.filter((c) => c.sys || !off.includes(c.id)),
       emotes: v.emotes.filter((x) => !off.includes(x.id)),
+      throws: (v.throws || []).filter((x) => !off.includes(x.by)),
       ghost: v.ghost ? v.ghost.filter((c) => !off.includes(c.id)) : null,
     });
   };
@@ -1166,6 +1168,28 @@ export default function KeGianLan() {
   };
   const people = { muted, mute, report: setReport, crown: null };
   const flash = (text) => { setToast(text); setTimeout(() => setToast((t) => (t === text ? "" : t)), 4000); };
+
+  /* Xu và kho đồ ném. Con số thật ở máy chủ, đây là bản để hiện. */
+  const [purse, setPurse] = useState(null);
+  const [shop, setShop] = useState(false);
+  const owner = CLOUD && acct === "user" ? Accounts.who() : "";
+  useEffect(() => {
+    let live = true;
+    setPurse(null);
+    if (owner) Cloud.call("GET", "/shop").then((p) => { if (live) setPurse(p); }, () => {});
+    return () => { live = false; };
+  }, [owner, screen === "room"]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Máy chủ báo vừa trừ kho xong, hoặc kho đã hết. Lần đầu nhìn thấy (vừa vào, vừa tải lại trang) là chuyện cũ nên bỏ qua.
+  const bagNo = useRef(null);
+  const bag = view?.bag;
+  useEffect(() => {
+    if (!view) { bagNo.current = null; return; }
+    const old = bagNo.current;
+    bagNo.current = bag?.no || 0;
+    if (old === null || !bag || bag.no === old) return;
+    if (bag.n !== null) setPurse((p) => p && { ...p, items: { ...p.items, [bag.k]: bag.n } });
+    if (!bag.ok) flash(bag.n === 0 ? `Bạn đã hết ${TOSSES[bag.k].name.toLowerCase()}` : "Chưa gửi được, thử lại nhé");
+  }, [!!view, bag?.no]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Bạn bè */
   const [pals, setPals] = useState(false);
@@ -1208,6 +1232,8 @@ export default function KeGianLan() {
           own.set("stats", { points: s.points, games: s.games, wins: s.wins });
           const after = tierOf(s.points);
           if (after > before) setTierUp({ game: s.game, name: TIERS[after][0] });
+          if (Number.isInteger(s.coins)) setPurse((p) => p && { ...p, coins: s.coins });
+          if (s.got > 0) flash(`Bạn được ${s.got} xu`);
         },
         offline: setOffline,
         reject: (why, gone) => { closeRoom(); setError(why); setScreen(joined && gone ? "home" : "join"); },
@@ -1382,6 +1408,11 @@ export default function KeGianLan() {
   }, [speaker, me]);
 
   const mine = view?.players.find((p) => p.id === me);
+  // Lúc này được chạm vào ai để ném cà chua, vỗ tay, nghi ngờ. Máy chủ kiểm tra lại y như vậy.
+  people.toss = screen === "room" && tossable(phase, mine) ? (to, k) => ctl.act("THROW", { to, k }) : null;
+  people.tossable = (p) => tossable(phase, p);
+  people.purse = mine?.pid && owner ? purse : null; // vào phòng bằng tài khoản thì mới dùng được kho
+  people.shop = CLOUD ? () => setShop(true) : null;
   const askLeave = () => (view?.phase === "LOBBY" && view.players.length < 2 ? leave() : setLeaving(true));
   const common = { view, me, mine, word, clown, ctl, isHost, onLeave: askLeave };
 
@@ -1414,8 +1445,8 @@ export default function KeGianLan() {
       {intro && screen === "home" && <Intro step={intro} zoom={prefs.big ? 1.14 : 1} onStart={runIntro} onEnd={() => setIntro(null)} />}
       {screen === "home" && <div className="i-gear absolute right-2 z-20" style={{ top: "max(8px,env(safe-area-inset-top))" }}><Gear /></div>}
       {screen === "home" && (
-        <div className="i-gear absolute left-3 z-20 flex gap-4" style={{ top: "max(8px,env(safe-area-inset-top))" }}>
-          {[["Xếp hạng", Trophy, () => setHall(true)], ["Bạn bè", Users, () => setPals(true)]].map(([label, Icon, open]) => (
+        <div className="i-gear absolute left-3 right-14 z-20 flex flex-wrap gap-x-3" style={{ top: "max(8px,env(safe-area-inset-top))" }}>
+          {[["Xếp hạng", Trophy, () => setHall(true)], ["Bạn bè", Users, () => setPals(true)], ["Cửa hàng", Coin, () => setShop(true)]].map(([label, Icon, open]) => (
             <button key={label} type="button" onClick={() => { Sound.unlock(); Sound.tap(); online(open); }} className="min-h-[44px] inline-flex items-center gap-1.5 text-[14px] font-bold text-slate-200 whitespace-nowrap">
               <Icon size={20} className="text-[#F59E0B]" /><span className="max-[340px]:sr-only">{label}</span>
               {Icon === Users && friends.asks > 0 && <span className="min-w-[20px] h-5 px-1 rounded-full bg-[#EF4444] text-white text-[12px] leading-5 text-center" data-testid="asks" aria-label={`${friends.asks} lời mời kết bạn`}>{friends.asks}</span>}
@@ -1423,8 +1454,10 @@ export default function KeGianLan() {
           ))}
         </div>
       )}
+      {screen === "room" && view && <TossLayer key={`${view.rid}|${view.gid}|${phase}`} view={view} me={me} />}
       {invite && <InviteBar x={invite} game={gameName({ game: invite.game })} leaving={screen === "room"} onTake={() => takeInvite(invite)} onSkip={() => friends.done(invite.id)} />}
       {pals && <FriendsSheet friends={friends} user={acct === "user" ? Accounts.who() : ""} room={screen === "room" && phase === "LOBBY" ? view : null} onAccount={() => { setPals(false); openAccount(); }} onClose={() => setPals(false)} />}
+      {shop && <Shop user={owner} purse={purse} setPurse={setPurse} onAccount={() => { setShop(false); openAccount(); }} onClose={() => setShop(false)} />}
       {hall && <Hall onAccount={() => { setHall(false); openAccount(); }} onClose={() => setHall(false)} />}
       {view?.busy && (
         <div className="absolute inset-0 z-30 bg-[#090D16]/90 grid place-items-center text-center p-6" role="status">
@@ -1436,7 +1469,7 @@ export default function KeGianLan() {
           <div><WifiOff size={56} className="mx-auto text-[#F59E0B]" /><p className="comic text-4xl mt-3">Đang nối lại phòng</p><p className="text-slate-200 mt-1 mb-5">Giữ nguyên màn hình này. Chỗ của bạn được giữ thêm một phút.</p><Btn kind="ghost" onClick={() => leave()}>Thoát ra ngoài</Btn></div>
         </div>
       )}
-      {toast && <div className="absolute inset-x-0 top-16 z-40 flex justify-center pointer-events-none" role="status"><span className="rise sticker rounded-full bg-[#DCEBFC] text-[#0B0B0F] font-extrabold px-4 py-2 inline-flex items-center gap-2">{/chủ phòng/.test(toast) ? <Crown size={18} className="text-[#B45309]" /> : <Check size={18} />}{toast}</span></div>}
+      {toast && <div className="absolute inset-x-0 top-16 z-40 flex justify-center pointer-events-none" role="status"><span className="rise sticker rounded-full bg-[#DCEBFC] text-[#0B0B0F] font-extrabold px-4 py-2 inline-flex items-center gap-2">{/chủ phòng/.test(toast) ? <Crown size={18} className="text-[#B45309]" /> : /xu$/.test(toast) ? <Coin size={22} /> : /^(Bạn đã hết|Chưa)/.test(toast) ? null : <Check size={18} />}{toast}</span></div>}
       {editing && <AccountSheet start={editing} onClose={() => setEditing("")} onSave={saveProfile} />}
       {report && view && <ReportSheet p={report} view={raw.current || view} onClose={() => setReport(null)} onSent={() => { mute(report, true); setReport(null); setToast("Đã gửi báo cáo và ẩn người này"); setTimeout(() => setToast(""), 4000); }} />}
       {admin && <Admin onClose={() => setAdmin(false)} />}

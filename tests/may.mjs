@@ -23,7 +23,7 @@ export async function serve(dir, port, data, more = []) {
 let k = 0;
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json" };
 export const browser = () => chromium.launch({ executablePath: process.env.CHROMIUM || (process.platform === "linux" ? "/opt/pw-browsers/chromium" : undefined) });
-export async function device(b, url, name, { code = "", width = 375, height = 667, store = {}, slow = 0 } = {}) {
+export async function device(b, url, name, { code = "", width = 375, height = 667, store = {}, slow = 0, account = false } = {}) {
   const c = await b.newContext({ viewport: { width, height } });
   await c.addInitScript((set) => {
     localStorage["kgl:acct"] ??= '"guest"';
@@ -45,17 +45,27 @@ export async function device(b, url, name, { code = "", width = 375, height = 66
   p.setDefaultTimeout(20000);
   await p.goto(`${url}/${code ? `#${code}` : ""}`);
   p.n = name;
-  if (code) { await p.fill("#player-name", name); await tap(p, "Vào phòng"); await p.getByText("Chờ chủ phòng").waitFor(); }
+  if (account) { // có sẵn tài khoản, đăng nhập rồi
+    p.user = await p.evaluate(async (n) => {
+      const user = `thu${Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => x.toString(16).padStart(2, "0")).join("")}`;
+      const u = await fetch("/api/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ user, key: "ab".repeat(32), name: n, avatar: Math.floor(Math.random() * 12) }) }).then((r) => r.json());
+      const put = (k, v) => { localStorage[`kgl:${k}`] = JSON.stringify(v); };
+      put("users", { [user]: { cloud: 1 } }); put("who", user); put("acct", "user"); put(`u.${user}.name`, u.name); put(`u.${user}.avatar`, u.avatar); put(`u.${user}.pid`, u.id);
+      return user;
+    }, name);
+    await p.reload();
+  }
+  if (code) { if (!account) await p.fill("#player-name", name); await tap(p, "Vào phòng"); await p.getByText("Chờ chủ phòng").waitFor(); }
   return p;
 }
 export const tap = (p, name) => p.getByRole("button", { name }).first().click();
 export async function room(b, url, names, opt = {}) {
   const h = await device(b, url, "Chủ", opt);
-  await tap(h, "Tạo phòng"); await h.getByTestId(`game-${opt.game || "spy"}`).click(); await h.fill("#player-name", "Chủ"); await tap(h, "Mở phòng");
+  await tap(h, "Tạo phòng"); await h.getByTestId(`game-${opt.game || "spy"}`).click(); if (!opt.account) await h.fill("#player-name", "Chủ"); await tap(h, "Mở phòng");
   await h.getByText("chạm để mời").waitFor();
   h.code = await h.getByTestId("code").textContent();
   const rest = [];
-  for (const n of names) rest.push(await device(b, url, n, { code: h.code }));
+  for (const n of names) rest.push(await device(b, url, n, { code: h.code, account: opt.account }));
   return [h, ...rest];
 }
 export const state = (p) => p.evaluate(() => { const m = window.__in.filter((x) => x.includes('"t":"STATE"')).at(-1); return m ? JSON.parse(m) : null; });

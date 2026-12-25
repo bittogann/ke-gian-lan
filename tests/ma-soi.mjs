@@ -90,7 +90,7 @@ for (let n = 5; n <= 12; n++) for (let w = 0; w <= 5; w++) {
 
 /* ── Ván ngẫu nhiên ── */
 
-const TYPES = ["READY", "NIGHT", "PACK", "BREW", "SHOOT", "CHAT", "EMOTE", "GHOST", "WANT", "VOTE", "START", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "GAME", "THINK", "DEAL", "xyz", "__proto__", "constructor"];
+const TYPES = ["READY", "NIGHT", "PACK", "BREW", "SHOOT", "CHAT", "EMOTE", "THROW", "GHOST", "WANT", "VOTE", "START", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "GAME", "THINK", "DEAL", "xyz", "__proto__", "constructor"];
 const junk = () => pick([null, undefined, 1, -1, "", "a".repeat(500), {}, [], { wolves: 1e9, minutes: "x" }, { heal: 1, poison: {} }, true, "toString", "__proto__", "skip"]);
 const ends = {};
 let results = 0;
@@ -98,6 +98,8 @@ function check(e) {
   const { g } = e;
   const v = e.view();
   const busy = !["LOBBY", "END_GAME"].includes(g.phase);
+  must(!v.throws.length || ["LOBBY", "DISCUSSION", "END_GAME"].includes(g.phase), `thả cảm xúc lọt vào lúc ${g.phase}`);
+  must(g.phase !== "DISCUSSION" || v.throws.every((x) => e.find(x.by).isAlive && e.find(x.to).isAlive), "người chết dính vào thả cảm xúc ban ngày");
   if (busy) {
     must(g.deadline, `${g.phase} không có hẹn giờ`);
     must(!/"(acts|pack|bite|saved|seen|heal|poison|mates|log)"/.test(JSON.stringify(v)), "gói công khai có trường bí mật");
@@ -132,7 +134,8 @@ for (let run = 0; run < 1200; run++) {
     else if (g.phase === "NIGHT") e.act(p.id, R(6) ? "NIGHT" : "PACK", R(6) ? t : "cắn ai");
     else if (g.phase === "WITCH") e.act(p.id, "BREW", { heal: !!R(2), poison: R(3) ? null : t });
     else if (g.phase === "HUNT") e.act(p.id, "SHOOT", R(5) ? t : null);
-    else if (g.phase === "DISCUSSION") e.act(p.id, pick(["CHAT", "WANT", "GHOST", "EMOTE"]), pick(["chào", "laugh"]));
+    else if (g.phase === "DISCUSSION") { if (R(4)) e.act(p.id, pick(["CHAT", "WANT", "GHOST", "EMOTE"]), pick(["chào", "laugh"])); else e.act(p.id, "THROW", { to: t, k: "clap" }); }
+    if (R(20) === 0) e.act(p.id, "THROW", { to: pick(g.players).id, k: "doubt" });
     else if (g.phase === "VOTING") e.act(p.id, "VOTE", R(6) ? t : "skip");
     if (wild && R(40) === 0) e.drop(p.id);
     if (wild && R(30) === 0) { const off = e.g.players.filter((x) => !x.connected && x.discAt > 1); if (off.length) e.back(pick(off).id); }

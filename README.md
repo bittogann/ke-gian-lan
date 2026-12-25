@@ -21,6 +21,7 @@ Hai game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 | Ma Sói | `src/game/wolf.js`, `wolf-config.js` | `src/ui/MaSoi.jsx`, hình các vai ở `src/ui/vai.jsx` |
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
+- **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
 - **Thêm game thứ ba:** viết một lớp kế thừa `Table`, ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
 
 Thêm một thao tác mới cho người chơi chỉ cần hai chỗ: xử lý trong `act()` của `src/game/engine.js` hoặc `wolf.js`, và gọi `ctl.act("TEN_THAO_TAC", dữ_liệu)` ở giao diện. Nền online chuyển đi mà không cần biết đó là gì.
@@ -90,6 +91,10 @@ Bạn bè nằm ở `src/online/friends.js` và `src/ui/BanBe.jsx`. Trang game h
 
 Bảng tuần đổi lúc 0 giờ thứ Hai giờ Việt Nam, không cần hẹn giờ hay xóa gì: mỗi tuần là một số riêng trong bảng `weeks`. Điểm mọi lúc không bị đụng tới.
 
+## Xu và cửa hàng
+
+Xu chỉ có được khi chơi và chỉ mua đồ ném, không liên quan tiền thật, không ảnh hưởng điểm và bậc. Mức xu mỗi ván, mức tối đa mỗi ngày nằm ở `COINS` trong `src/game/config.js`; mua bán ở `src/online/shop.js`; trừ kho khi ném ở việc `pay` trong `src/game/jobs.js`; cộng xu cùng lúc với điểm trong `award()` (`src/online/data.js`).
+
 ## Giới hạn gói miễn phí của Cloudflare (xem ngày 25/12/2026)
 
-100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.
+100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt, thả cảm xúc) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.

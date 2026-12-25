@@ -1,4 +1,5 @@
 /* NỀN ONLINE: các lệnh cơ sở dữ liệu mà phòng chơi cần. */
+import { COINS } from "../game/config.js";
 
 const GAME_GAP = 60e3; // không ai chơi xong hai ván trong một phút
 const LIST_KEEP = 12 * 60e3; // tin treo quá lâu không làm mới là phòng đã mất
@@ -27,20 +28,26 @@ async function openRooms(db) {
   return results.map((x) => ({ code: x.code, ...JSON.parse(x.info) }));
 }
 
-/** Cộng điểm một ván: rows là [[mã tài khoản, điểm, thắng]]. Gọi lại nhiều lần vẫn chỉ cộng một lần. Trả về điểm mới của từng người. */
+/** Ngày thứ mấy, đổi lúc 0 giờ Việt Nam. */
+const dayOf = (t) => Math.floor((t + 7 * 3600e3) / 86400e3);
+/** Cộng điểm và xu một ván: rows là [[mã tài khoản, điểm, thắng, xu]]. Gọi lại nhiều lần vẫn chỉ cộng một lần. Trả về điểm và xu mới của từng người, got là xu vừa được. */
 async function award(db, game, rows) {
   const now = Date.now();
   await db.batch([
-    ...rows.map(([uid, gain, won]) => db.prepare("INSERT INTO reports (game, uid, hash, gain, won, at) VALUES (?, ?, '', ?, ?, ?) ON CONFLICT DO NOTHING").bind(game, uid, gain, won, now)),
+    ...rows.map(([uid, gain, won, coins = 0]) => db.prepare("INSERT INTO reports (game, uid, hash, gain, won, at, coins) VALUES (?, ?, '', ?, ?, ?, ?) ON CONFLICT DO NOTHING").bind(game, uid, gain, won, now, coins)),
+    // Xu theo đúng luật của điểm, cộng thêm mức tối đa mỗi ngày. Phải tính trước khi last_game bị đổi.
+    db.prepare(`UPDATE reports SET coins = COALESCE((SELECT CASE WHEN u.last_game < ?2 - ${GAME_GAP} THEN MIN(reports.coins, MAX(0, ${COINS.day} - CASE WHEN u.coin_day = ?3 THEN u.coin_got ELSE 0 END)) ELSE 0 END
+      FROM users u WHERE u.id = reports.uid), 0) WHERE game = ?1 AND done = 0`).bind(game, now, dayOf(now)),
     // Điểm tuần theo đúng luật của điểm mọi lúc, nên phải tính trước khi last_game bị đổi ở lệnh dưới.
     db.prepare(`INSERT INTO weeks (week, uid, points, games, wins) SELECT ?3, r.uid, r.gain, 1, r.won FROM reports r JOIN users u ON u.id = r.uid
       WHERE r.game = ?1 AND r.done = 0 AND u.last_game < ?2 - ${GAME_GAP}
       ON CONFLICT (week, uid) DO UPDATE SET points = points + excluded.points, games = games + 1, wins = wins + excluded.wins`).bind(game, now, weekOf(now)),
-    db.prepare(`UPDATE users SET points = points + r.gain, wins = wins + r.won, games = games + 1, last_game = ?2
-      FROM (SELECT uid, gain, won FROM reports WHERE game = ?1 AND done = 0) AS r WHERE users.id = r.uid AND users.last_game < ?2 - ${GAME_GAP}`).bind(game, now),
+    db.prepare(`UPDATE users SET points = points + r.gain, wins = wins + r.won, games = games + 1, last_game = ?2, coins = users.coins + r.coins,
+      coin_got = CASE WHEN coin_day = ?3 THEN coin_got ELSE 0 END + r.coins, coin_day = ?3
+      FROM (SELECT uid, gain, won, coins FROM reports WHERE game = ?1 AND done = 0) AS r WHERE users.id = r.uid AND users.last_game < ?2 - ${GAME_GAP}`).bind(game, now, dayOf(now)),
     db.prepare("UPDATE reports SET done = 1 WHERE game = ?").bind(game),
   ]);
-  const { results } = await db.prepare(`SELECT id, points, games, wins FROM users WHERE id IN (${rows.map(() => "?").join()})`).bind(...rows.map((r) => r[0])).all();
+  const { results } = await db.prepare(`SELECT u.id, u.points, u.games, u.wins, u.coins, COALESCE(r.coins, 0) AS got FROM users u LEFT JOIN reports r ON r.game = ? AND r.uid = u.id WHERE u.id IN (${rows.map(() => "?").join()})`).bind(game, ...rows.map((r) => r[0])).all();
   return Object.fromEntries(results.map(({ id, ...s }) => [id, s]));
 }
 

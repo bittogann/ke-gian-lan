@@ -1,8 +1,9 @@
 /*
- * Việc chậm mà luật chơi nhờ máy chủ làm (gọi AI). Engine gửi sự kiện { t: "job", id, name, data }, phòng chạy runJob
+ * Việc chậm mà luật chơi nhờ máy chủ làm (gọi AI, trừ kho đồ ném). Engine gửi sự kiện { t: "job", id, name, data }, phòng chạy runJob
  * rồi trả kết quả vào engine.done(id, kết quả). Thêm loại việc mới thì thêm vào đây, không phải sửa nền online.
  */
 import { hasBad } from "./filter.js";
+import { HAVE_MAX } from "./config.js";
 import { FriendlyError, makePair } from "./ai.js";
 
 const DAY = 86400e3;
@@ -36,6 +37,16 @@ const jobs = {
       if (e.empty) return { error: "Hôm nay game đã hết lượt chơi. Hẹn chơi tiếp sau 7 giờ sáng mai nhé!", keyUntil: tomorrow() };
       return { error: TIRED, keyUntil: Date.now() + PAUSE };
     }
+  },
+  /** Lấy một món khỏi kho của người ném. Một lệnh duy nhất nên bấm từ hai máy cùng lúc cũng không ném quá số đang có. */
+  async pay({ uid, k }, { env }) {
+    const r = await env.DB.prepare("UPDATE items SET n = n - 1 WHERE uid = ? AND k = ? AND n > 0 RETURNING n").bind(uid, k).first();
+    return r ? { ok: true, n: r.n } : { ok: false, n: 0 };
+  },
+  /** Trả lại món đã lấy mà không ném được. */
+  async refund({ uid, k }, { env }) {
+    await env.DB.prepare("UPDATE items SET n = MIN(n + 1, ?) WHERE uid = ? AND k = ?").bind(HAVE_MAX, uid, k).run();
+    return { ok: true };
   },
 };
 

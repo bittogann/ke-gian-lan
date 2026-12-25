@@ -17,8 +17,9 @@ const ok = (c, t) => { console.log(c ? "  ĐẠT " : "  HỎNG", t); if (!c) bad
   const add = (id, points) => db.prepare("INSERT INTO users (id, user, salt, hash, name, points, games, wins, made) VALUES (?, ?, '', '', ?, ?, 9, 4, 1)").run(id, id, id, points);
   add("cu", 120); add("moi", 0); add("ba", 3);
   const before = JSON.stringify(db.prepare("SELECT * FROM users ORDER BY id").all());
-  files.slice(at).forEach(run);
+  run(files[at]);
   ok(JSON.stringify(db.prepare("SELECT * FROM users ORDER BY id").all()) === before, "thêm bảng mới: tài khoản và điểm cũ còn nguyên");
+  files.slice(at + 1).forEach(run);
 
   // Khoác cho sqlite cách gọi của D1.
   const wrap = (sql, v = []) => ({ bind: (...a) => wrap(sql, a), run: () => db.prepare(sql).run(...v), all: async () => ({ results: db.prepare(sql).all(...v) }), exec: () => db.prepare(sql).all(...v) });

@@ -9,6 +9,7 @@ import { BUILD } from "./build.js";
 import { ready } from "./bang.js";
 import { count, log, logError, openRooms, weekOf } from "./data.js";
 import { dropUser, friendRoutes, tidyFriends } from "./friends.js";
+import { dropItems, giveGift, shopRoutes } from "./shop.js";
 
 export { Room } from "./room.js";
 
@@ -93,7 +94,7 @@ const routes = {
     const r = await db.prepare("INSERT INTO users (id, user, salt, hash, name, avatar, made) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user) DO NOTHING")
       .bind(id, user, salt, await sha(salt + key), name, readAvatar(body.avatar), Date.now()).run();
     if (!r.meta.changes) throw new Bad(409, "Tên đăng nhập này đã có người dùng. Hãy chọn tên khác.");
-    const [{ results: [u] }] = await db.batch([db.prepare("SELECT * FROM users WHERE id = ?").bind(id), log(db, "register", user)]);
+    const [{ results: [u] }] = await db.batch([db.prepare("SELECT * FROM users WHERE id = ?").bind(id), log(db, "register", user), ...giveGift(db, id)]);
     return say(200, profile(u), await openSession(db, id));
   },
   async "POST /api/login"({ db, body, ip, env }) {
@@ -144,6 +145,7 @@ const routes = {
       db.prepare("DELETE FROM reports WHERE uid = ?").bind(me.id),
       db.prepare("UPDATE flags SET photo = '' WHERE uid = ?").bind(me.id),
       ...dropUser(db, me.id),
+      ...dropItems(db, me.id),
       db.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
       log(db, "delete", me.user),
     ]);
@@ -279,7 +281,7 @@ const roomOf = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code), { locati
 const maskIp = async (req) => (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
 const need = (me) => { if (!me) throw new Bad(401, "Bạn cần đăng nhập lại."); return me; };
 
-Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }));
+Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need }));
 
 export default {
   async fetch(req, env, ctx) {

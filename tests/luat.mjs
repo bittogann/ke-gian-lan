@@ -7,7 +7,7 @@ const R = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[R(a.length)];
 const must = (ok, why) => { if (!ok) throw new Error(why); };
 const PAIR = { topic: "Đồ uống", civilianWord: "Trà sữa", impostorWord: "Cà phê" };
-const TYPES = ["THINK", "READY", "END_TURN", "CHAT", "GHOST", "EMOTE", "EMERGENCY", "VOTE", "GUESS", "DEAL", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "xyz", "__proto__", "constructor"];
+const TYPES = ["THINK", "READY", "END_TURN", "CHAT", "GHOST", "EMOTE", "THROW", "EMERGENCY", "VOTE", "GUESS", "DEAL", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "xyz", "__proto__", "constructor"];
 const junk = () => pick([null, undefined, 1, -1, "", "a".repeat(500), {}, [], { minutes: "x", cheats: 1e9 }, true, "toString", "__proto__"]);
 const ends = {}; let results = 0, games = 0;
 
@@ -49,7 +49,7 @@ for (let run = 0; run < 1200; run++) {
     else if (g.phase === "ROLE_REVEAL") e.act(p.id, "READY");
     else if (g.phase === "DISCUSSION") {
       if (R(6) === 0) e.act(p.id, "CHAT", "chào"); else if (R(8) === 0) e.act(p.id, "GHOST", "tôi biết"); else if (g.order[g.turn] === p.id) e.act(p.id, "END_TURN", "uống được");
-      else if (R(9) === 0) e.act(p.id, "EMOTE", "laugh");
+      else if (R(9) === 0) e.act(p.id, "EMOTE", "laugh"); else if (R(6) === 0) e.act(p.id, "THROW", { to: pick(g.players).id, k: "tomato" });
     } else if (g.phase === "VOTING") e.act(p.id, "VOTE", R(5) ? pick(g.players).id : null);
     else if (g.phase === "COMEBACK") e.act(p.id, "GUESS", R(3) ? "sai" : "trà sữa");
     if (wild && R(40) === 0) e.drop(p.id);

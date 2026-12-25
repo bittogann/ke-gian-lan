@@ -5,7 +5,7 @@
  * Mỗi game phải có: kind, SCHEMA, DEFAULTS, blank(code), view(), secret(p), kill(p), timeout(), act(), setSettings(patch), reset().
  */
 import { hasBad, censor } from "./filter.js";
-import { BUSY_MS, EMOTES, EMOTE_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, NAME_MAX, cleanName, faceIndex, norm, tellsWord, uid } from "./config.js";
+import { BUSY_MS, COINS, EMOTES, EMOTE_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, NAME_MAX, TOSSES, TOSS_GAP, TOSS_MAX, cleanName, faceIndex, norm, tellsWord, tossable, uid } from "./config.js";
 
 const text = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const trim = (list) => list.slice(-60);
@@ -23,7 +23,7 @@ class Table {
       return;
     }
     // Ván lưu bởi bản cũ có cấu trúc khác, hoặc phòng vừa đổi game: về phòng chờ, chỉ mang theo người, điểm và cài đặt.
-    Object.assign(this.g, { rid: old.rid || this.g.rid, gid: old.gid || 0, games: old.games || 0, past: old.past || {}, shelf: old.shelf || {}, used: old.used || [] });
+    Object.assign(this.g, { rid: old.rid || this.g.rid, gid: old.gid || 0, games: old.games || 0, past: old.past || {}, shelf: old.shelf || {}, used: old.used || [], throwNo: old.throwNo || 0 });
     this.setSettings(old.settings || {});
     this.g.players = (old.players || []).slice(0, MAX_PLAYERS).map((p) => ({ ...this.seat(p), id: p.id, pid: p.pid || "", photo: p.photo || "", host: !!p.host, connected: !!p.connected, discAt: p.discAt || 0, score: p.score || 0, wins: p.wins || 0 }));
     this.fit();
@@ -33,22 +33,34 @@ class Table {
   /** Các trường mà game nào cũng có. */
   blank(code) {
     return {
-      rid: uid(10), code, gid: 0, chat: [], chatNo: 0, ghost: [], ghostNo: 0, emotes: [], emoteNo: 0, phase: "LOBBY", players: [], settings: { ...this.constructor.DEFAULTS },
+      rid: uid(10), code, gid: 0, chat: [], chatNo: 0, ghost: [], ghostNo: 0, emotes: [], emoteNo: 0, throws: [], throwNo: 0, phase: "LOBBY", players: [], settings: { ...this.constructor.DEFAULTS },
       round: 0, votes: {}, candidates: null, reso: null, end: null, games: 0, past: {}, deadline: null, total: 0, busy: false, busyAt: 0, error: "", job: "", used: [],
       shelf: {}, // cài đặt của game kia, để đổi qua đổi lại không phải chỉnh lại
     };
   }
   /** Chỉnh cài đặt cho hợp số người hiện có. */
   fit() {}
-  /** Việc chậm nhờ máy chủ làm: game nào không dùng thì bỏ qua. */
-  done() {}
+  /** Kết quả một việc chậm đã nhờ máy chủ. Trả về true nếu đó là việc chung của mọi game (trả đồ ném). */
+  done(id, result) {
+    const x = this.paying?.get(id);
+    if (!x) return false;
+    this.paying.delete(id);
+    const p = this.find(x.by);
+    // Số còn lại trong kho, chỉ báo cho chính người đó qua viewFor().
+    if (p) p.bag = { no: (p.bag?.no || 0) + 1, k: x.k, n: result.n ?? null, ok: !!result.ok };
+    if (result.ok && this.mayToss(p, this.find(x.to))) this.land(x);
+    else if (result.ok) this.events.push({ t: "job", id: `tra-${uid(8)}`, name: "refund", data: { uid: x.pid, k: x.k } }); // vừa hết lúc được ném
+    this.commit();
+    return true;
+  }
   woke() {}
   /** Người này có đang được đọc và viết chat của người bị loại không. */
   ghosts() { return null; }
   /** Gói cho đúng một người: gói công khai, thêm chat riêng nếu người đó đã bị loại. */
   viewFor(id, v = this.view()) {
     const ghost = this.ghosts(id);
-    return ghost ? { ...v, ghost } : v;
+    const bag = this.find(id)?.bag;
+    return ghost || bag ? { ...v, ...(ghost && { ghost }), ...(bag && { bag }) } : v;
   }
   save() { return { schema: this.constructor.SCHEMA, g: this.g }; }
 
@@ -225,6 +237,39 @@ class Table {
   }
   /** Cảm xúc vừa thả, cho gói công khai. */
   freshEmotes() { return (this.g.emotes || []).filter((x) => Date.now() - x.at < 3000).map(({ n, id, k }) => ({ n, id, k })); }
+  mayToss(p, to) { const { phase } = this.g; return !!p && !!to && p !== to && tossable(phase, p) && tossable(phase, to); }
+  /** Món đã trả xong (hoặc miễn phí): cho cả phòng thấy. */
+  land({ by, to, k }) {
+    const g = this.g;
+    g.throws = [...g.throws, { n: ++g.throwNo, by, to, k, at: Date.now() }].slice(-TOSS_MAX);
+  }
+  /**
+   * Thả vào một người: { to: mã người đó, k: tên trong TOSSES }. Trả về false nếu không được phép hoặc quá nhanh.
+   * Món phải mua thì nhờ máy chủ trừ kho trước, trừ được mới hiện ra (xem done()).
+   */
+  toss(p, data) {
+    const g = this.g;
+    const now = Date.now();
+    const to = typeof data?.to === "string" ? this.find(data.to) : null;
+    if (typeof data?.k !== "string" || !Object.hasOwn(TOSSES, data.k) || !this.mayToss(p, to)) return false;
+    const { price } = TOSSES[data.k];
+    if (price && !p.pid) return false; // khách không có kho đồ
+    // Nới 0,3 giây vì gói tin tới nhanh chậm khác nhau.
+    if (now - (p.lastToss || 0) < TOSS_GAP - 300 || g.throws.filter((x) => now - x.at < TOSS_GAP).length + (this.paying?.size || 0) >= TOSS_MAX) return false;
+    p.lastToss = now;
+    const x = { by: p.id, to: to.id, k: data.k, pid: p.pid };
+    if (!price) { this.land(x); return true; }
+    this.paying = this.paying || new Map();
+    const id = `nem-${uid(8)}`;
+    this.paying.set(id, x);
+    this.events.push({ t: "job", id, name: "pay", data: { uid: p.pid, k: data.k } });
+    return true;
+  }
+  /** Những thứ vừa thả, cho gói công khai. Hết lúc được thả thì không gửi nữa. */
+  freshThrows() {
+    const { throws, phase } = this.g;
+    return throws.filter((x) => Date.now() - x.at < TOSS_GAP && tossable(phase, this.find(x.by)) && tossable(phase, this.find(x.to))).map(({ n, by, to, k }) => ({ n, by, to, k }));
+  }
 
   /* Hết ván */
   /** Cộng điểm cả phòng và báo cho bảng xếp hạng chung. won(p): có thắng không; points(p, won): được mấy điểm. */
@@ -238,8 +283,12 @@ class Table {
       p.gain = points(p, p.won);
       p.score += p.gain;
     });
+    // Xu chỉ cho người ở lại tới cuối một ván thật. Bảng xếp hạng và mức tối đa mỗi ngày do data.js lo.
+    const stayed = g.players.filter((p) => p.inGame && p.connected && !p.left);
+    const real = Date.now() - (g.began || Date.now()) >= COINS.minMs && stayed.length >= COINS.people;
+    const coins = (p) => (real && stayed.includes(p) ? COINS.play + (p.won ? COINS.win : 0) : 0);
     // Chỉ người có tài khoản được cộng vào bảng xếp hạng chung.
-    this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won ? 1 : 0]) });
+    this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won ? 1 : 0, coins(p)]) });
   }
   /** Bỏ mọi thứ của ván vừa xong. Mỗi game trả về các trường riêng cần xóa. */
   reset() { return {}; }

@@ -74,7 +74,7 @@ class WolfEngine extends Table {
     const over = g.phase === "END_GAME";
     const voting = g.phase === "VOTING";
     return {
-      game: this.kind, rid: g.rid, gid: g.gid, code: g.code, phase: g.phase, round: g.round, chat: g.chat, emotes: this.freshEmotes(), games: g.games || 0,
+      game: this.kind, rid: g.rid, gid: g.gid, code: g.code, phase: g.phase, round: g.round, chat: g.chat, emotes: this.freshEmotes(), throws: this.freshThrows(), games: g.games || 0,
       settings: { ...g.settings, wolves: wolfCount(Math.max(MIN_WOLF, g.players.length), g.settings) },
       deck: g.phase === "LOBBY" ? null : g.deck,
       players: g.players.map((p) => ({
@@ -147,7 +147,7 @@ class WolfEngine extends Table {
       role: cards[i], word: null, inGame: true, isAlive: true, revealed: false, left: false, ready: false, hits: 0, gain: 0, won: false,
       seen: [], last: null, heal: true, poison: true, st: { hit: 0, miss: 0, got: 0, held: 0, slow: 0, save: 0, hunch: 0 },
     }));
-    Object.assign(g, { ...this.reset(), gid: g.gid + 1, deck, chat: [], ghost: [], ghostNo: 0, emotes: [], round: 0, votes: {}, candidates: null, reso: null, end: null, error: "", phase: "ROLE_REVEAL" });
+    Object.assign(g, { ...this.reset(), gid: g.gid + 1, began: Date.now(), deck, chat: [], ghost: [], ghostNo: 0, emotes: [], throws: [], round: 0, votes: {}, candidates: null, reso: null, end: null, error: "", phase: "ROLE_REVEAL" });
     this.setTimer(WT.reveal);
     this.commit();
   }
@@ -359,6 +359,7 @@ class WolfEngine extends Table {
     const g = this.g;
     const p = this.find(id);
     if (!p || this.command(p, type, data)) return;
+    if (type === "THROW") { if (this.toss(p, data)) this.commit(); return; }
     if (!p.inGame) return;
     const live = p.isAlive;
     let ok = false;

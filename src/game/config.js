@@ -16,6 +16,36 @@ const MAX_WAVES = 3; // số đợt gợi ý trước mỗi lần bỏ phiếu
 const VOTE_SECONDS = [15, 30, 45, 60, 90];
 const EMOTES = { laugh: "Cười", agree: "Đồng ý", doubt: "Nghi ngờ", shock: "Sốc", sleepy: "Buồn ngủ" };
 const EMOTE_GAP = 1500; // mỗi người cách nhau ít nhất 1,5 giây giữa hai lần thả cảm xúc
+/**
+ * Những thứ thả được vào một người. did: câu "An ném Bình". Có price là phải mua bằng xu: một gói pack cái giá price xu. Không có price là miễn phí.
+ * Đổi giá thì chỉ sửa ở đây.
+ */
+const TOSSES = {
+  clap: { name: "Vỗ tay", did: "khen" },
+  doubt: { name: "Nghi ngờ", did: "nghi" },
+  tomato: { name: "Cà chua", did: "ném", pack: 5, price: 15 },
+  egg: { name: "Trứng", did: "ném", pack: 5, price: 20 },
+  water: { name: "Bóng nước", did: "ném", pack: 5, price: 20 },
+  slipper: { name: "Dép", did: "ném", pack: 3, price: 18 },
+  cake: { name: "Bánh kem", did: "úp bánh", pack: 2, price: 20 },
+  heart: { name: "Thả tim", did: "thả tim", pack: 5, price: 20 },
+  kiss: { name: "Hun", did: "hun", pack: 3, price: 18 },
+};
+const START_COINS = 30; // chỉ để hiện chữ; con số thật là mặc định của cột coins trong migrations/0007_xu.sql
+const GIFT = { tomato: 5 }; // quà cho tài khoản mới
+const HAVE_MAX = 99; // mỗi món giữ tối đa chừng này
+/**
+ * Xu nhận được sau mỗi ván: chơi trọn ván được play, thắng thêm win, mỗi ngày tối đa day.
+ * Ván ngắn hơn minMs, hoặc cuối ván còn dưới people người, thì không có xu, để không ai mở ván giả kiếm xu.
+ */
+const COINS = { play: 10, win: 5, day: 150, minMs: 90e3, people: 3 };
+const TOSS_GAP = 3000; // mỗi người cách nhau ít nhất 3 giây giữa hai lần thả
+const TOSS_MAX = 6; // cả phòng thả tối đa chừng này trong một lượt TOSS_GAP, để đông người cũng không rối màn hình
+/**
+ * Lúc này người p có được thả vào người khác, hoặc bị thả, hay không. Chỉ những lúc ai cũng công khai: phòng chờ, tranh luận, tổng kết.
+ * Không bao giờ thêm ban đêm của Ma Sói, vì ai đang rảnh tay sẽ lộ vai. Người đã bị loại không được thả, vì họ có thể đã biết đáp án.
+ */
+const tossable = (phase, p) => !!p && (phase === "LOBBY" || phase === "END_GAME" ? !!p.connected : phase === "DISCUSSION" && !!p.inGame && !!p.isAlive);
 const DEFAULTS = { cheats: 1, minutes: 3, voteSec: T.vote, waves: 2, open: true, white: true, clown: true };
 
 const rnd = (n) => {
@@ -77,4 +107,4 @@ const TITLES = {
   lost: { name: "Lạc Hướng", say: (n) => `Bầu nhầm ${n} lần` },
 };
 
-export { TITLES, MIN_PLAYERS, MAX_PLAYERS, MAX_WORDS, T, GRACE_MS, HOST_GRACE_MS, BUSY_MS, WHITE, MIN_WHITE, CLOWN, MIN_CLOWN, MINUTES, MAX_WAVES, VOTE_SECONDS, EMOTES, EMOTE_GAP, DEFAULTS, rnd, shuffle, uid, newCode, cleanCode, NAME_WORDS, NAME_MAX, words, cleanName, norm, withWhite, withClown, maxCheats, FACES, faceIndex, tellsWord, pairProblem };
+export { TITLES, MIN_PLAYERS, MAX_PLAYERS, MAX_WORDS, T, GRACE_MS, HOST_GRACE_MS, BUSY_MS, WHITE, MIN_WHITE, CLOWN, MIN_CLOWN, MINUTES, MAX_WAVES, VOTE_SECONDS, EMOTES, EMOTE_GAP, TOSSES, START_COINS, GIFT, HAVE_MAX, COINS, TOSS_GAP, TOSS_MAX, tossable, DEFAULTS, rnd, shuffle, uid, newCode, cleanCode, NAME_WORDS, NAME_MAX, words, cleanName, norm, withWhite, withClown, maxCheats, FACES, faceIndex, tellsWord, pairProblem };

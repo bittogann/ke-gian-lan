@@ -351,7 +351,7 @@ function WolfEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
       <TitleList view={view} me={me} titles={titles} names={WOLF_TITLES} />
       <ReplayButton view={view} onOpen={() => setBack(true)} />
       <h3 className="font-bold mt-4 mb-2 shrink-0">Bảng xếp hạng <span className="font-medium text-slate-300">sau {view.games} ván</span></h3>
-      <Ranking view={view} me={me} />
+      <Ranking tap view={view} me={me} />
     </Screen>
     {back && <Replay view={view} onClose={() => setBack(false)} />}
   </>);
