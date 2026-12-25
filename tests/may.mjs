@@ -1,5 +1,7 @@
 /** Dựng máy chủ thử và các máy người chơi giả bằng trình duyệt thật. */
 import { spawn } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 
 export let bad = 0;
@@ -9,10 +11,13 @@ export const errors = [];
 
 /** Máy chủ riêng cho một bài thử, dữ liệu để ở thư mục riêng. */
 export async function serve(dir, port, data, more = []) {
-  const child = spawn("npx", ["wrangler", "dev", "--port", String(port), "--inspector-port", String(port + 1000), "--persist-to", data, ...more], { cwd: dir, stdio: "ignore", detached: true });
+  const config = `wrangler.thu-${port}.jsonc`; // mỗi máy chủ thử một tệp, để không làm nhau khởi động lại
+  const real = readFileSync(join(dir, "wrangler.jsonc"), "utf8");
+  writeFileSync(join(dir, config), real.replace("src/online/worker.js", "tests/worker-thu.js").replace(/^\s*"ai":.*\n/m, ""));
+  const child = spawn("npx", ["wrangler", "dev", "-c", config, "--port", String(port), "--inspector-port", String(port + 1000), "--persist-to", data, ...more], { cwd: dir, stdio: "ignore", detached: true });
   const url = `http://localhost:${port}`;
   for (let i = 0; i < 80; i++) { if (await fetch(`${url}/api/build`).then((r) => r.ok, () => false)) break; await nap(250); }
-  return { url, async stop() { process.kill(-child.pid, "SIGKILL"); await nap(500); } };
+  return { url, async stop() { process.kill(-child.pid, "SIGKILL"); rmSync(join(dir, config), { force: true }); await nap(500); } };
 }
 
 let k = 0;
@@ -56,7 +61,6 @@ export async function room(b, url, names, opt = {}) {
 export const state = (p) => p.evaluate(() => { const m = window.__in.filter((x) => x.includes('"t":"STATE"')).at(-1); return m ? JSON.parse(m) : null; });
 export const saw = (p, t) => p.evaluate((x) => document.body.innerText.includes(x) || window.__in.some((m) => m.includes(x)), t);
 export async function start(h, all) {
-  if (await h.locator("#api-key").count()) await h.fill("#api-key", "gsk_thu");
   await tap(h, "Bắt đầu");
   await Promise.all(all.map((p) => tap(p, "ghi nhớ")));
   await h.getByTestId("board").waitFor();
@@ -64,7 +68,8 @@ export async function start(h, all) {
 /** Chơi hết lượt gợi ý bằng cách gõ thật trên từng máy. */
 export async function clues(all) {
   for (let i = 0; i < 60; i++) {
-    const { v } = await state(all[0]);
+    const v = (await state(all[0]).catch(() => null))?.v;
+    if (!v) { await nap(200); continue; } // trang đang tự tải lại
     if (v.phase !== "DISCUSSION" || v.turn >= v.order.length) return;
     for (const p of all) if (await p.locator("#clue").count()) { await p.fill("#clue", `ý ${i}`).catch(() => {}); await tap(p, "Lên bảng"); break; }
     await nap(120);

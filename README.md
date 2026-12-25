@@ -67,6 +67,12 @@ Cần Node.js 22 trở lên.
     npx playwright-core install chromium   # một lần, để chạy bài thử bằng trình duyệt
     npm test           # khoảng 4 phút; máy Mac/Windows đặt biến CHROMIUM nếu trình duyệt nằm chỗ khác
 
+## AI tạo từ khóa
+
+Máy chủ dùng Workers AI của Cloudflare nên chủ phòng không cần key. Gói miễn phí có 10.000 đơn vị mỗi ngày, làm mới lúc 7 giờ sáng giờ Việt Nam. Hết lượt thì AI báo lỗi chứ không trừ tiền, và game báo cả phòng hẹn chơi lại sau 7 giờ sáng. Chủ phòng nào có key Groq hoặc Gemini thì bấm "Bạn có key AI riêng?" để chơi tiếp. Mỗi mạng và mỗi tài khoản dùng tối đa 30 ván miễn phí một ngày, đổi số này ở `DAILY` trong `src/game/jobs.js`.
+
+Chạy `npm run dev` trên máy tính cần `npx wrangler login` trước để gọi được AI này.
+
 ## Giới hạn gói miễn phí của Cloudflare (xem ngày 25/12/2026)
 
 100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.

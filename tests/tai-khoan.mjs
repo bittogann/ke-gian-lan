@@ -51,6 +51,14 @@ try {
   ok(r.s === 429, "dò mật khẩu bị chặn sau 10 lần");
   ok((await guest("GET", "/nope")).s === 404 && (await a("POST", "/login", "'")).s === 400, "đường dẫn và dữ liệu lạ không làm sập máy chủ");
 
+  // Không ai dùng hết lượt AI miễn phí của cả ngày
+  process.env.KGL_URL = srv.url;
+  const { table } = await import("./phong.mjs");
+  const { all: [h] } = await table(3);
+  for (let i = 0; i < 30; i++) { const n = h.got.length; h.act("THINK", "hong"); await h.until((x) => x.got.slice(n).some((m) => m.t === "STATE" && !m.v.busy && m.v.error)); }
+  h.act("THINK", ""); await h.until((x) => /đủ 30 ván/.test(x.v.error)); ok(!/key|\bAI\b/.test(h.v.error) && h.v.needKey && h.v.phase === "LOBBY", "quá 30 ván một ngày thì cần key riêng");
+  const other = (await table(3)).all[0]; other.act("THINK", ""); await other.until((x) => /đủ 30 ván/.test(x.v.error)); ok(other.v.phase === "LOBBY", "mở phòng khác cũng không lách được");
+
   // Quản trị
   ok((await guest("POST", "/register", { user: ADMIN, key: K("a") })).s === 409, "không ai đăng ký được tên quản trị");
   const key = await stretch(ADMIN, PASS);

@@ -3,6 +3,14 @@
 const GAME_GAP = 60e3; // không ai chơi xong hai ván trong một phút
 const LIST_KEEP = 12 * 60e3; // tin treo quá lâu không làm mới là phòng đã mất
 
+/** Đếm thêm một lượt cho khóa này. Trả về đã đếm được bao nhiêu trong khoảng thời gian ms. */
+async function count(db, key, ms) {
+  const now = Date.now();
+  const r = await db.prepare("INSERT INTO tries (k, n, until) VALUES (?1, 1, ?2) ON CONFLICT (k) DO UPDATE SET n = CASE WHEN until < ?3 THEN 1 ELSE n + 1 END, until = CASE WHEN until < ?3 THEN ?2 ELSE until END RETURNING n")
+    .bind(key, now + ms, now).first();
+  return r.n;
+}
+
 /** Nhật ký chỉ ghi việc cần cho quản trị: không ghi nội dung chat, mật khẩu hay địa chỉ mạng. */
 const log = (db, kind, who, target = "", detail = "") => db.prepare("INSERT INTO logs (at, kind, who, target, detail) VALUES (?, ?, ?, ?, ?)").bind(Date.now(), kind, who, target, detail);
 const logError = (db, where, e) => log(db, "error", "", where, String(e?.message || e).slice(0, 200)).run().catch(() => {});
@@ -29,4 +37,4 @@ async function award(db, game, rows) {
   return Object.fromEntries(results.map(({ id, ...s }) => [id, s]));
 }
 
-export { award, forget, list, log, logError, openRooms, profileOf };
+export { award, count, forget, list, log, logError, openRooms, profileOf };

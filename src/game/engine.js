@@ -8,7 +8,8 @@
  *   act(id, type, data)           mọi thao tác của người chơi
  *   tick(now), wakeAt(), shift(ms)
  *   viewFor(id, view()), secret(p), info()
- *   dirty, events                 có gì mới để phát; việc nhờ phần nền làm: kick, close, result
+ *   done(id, kết quả), woke()     kết quả của việc chậm (jobs.js); phòng vừa dựng lại
+ *   dirty, events                 có gì mới để phát; việc nhờ phần nền làm: kick, close, result, job
  */
 import { hasBad, censor } from "./filter.js";
 import {
@@ -45,6 +46,7 @@ const blank = (code) => ({
   rid: uid(10), code, gid: 0, clues: [], chat: [], chatNo: 0, ghost: [], ghostNo: 0, emotes: [], emoteNo: 0, wave: 0, waveIn: 0, phase: "LOBBY", players: [], settings: { ...DEFAULTS },
   round: 0, order: [], turn: 0, votes: {}, candidates: null, reso: null, end: null, games: 0, past: {},
   topic: "", pair: null, guessed: [], asker: null, deadline: null, total: 0, busy: false, busyAt: 0, error: "",
+  job: "", keyUntil: 0, used: [],
 });
 
 class GameEngine {
@@ -97,7 +99,7 @@ class GameEngine {
       guessers: g.phase === "COMEBACK" ? this.guessers().map((p) => p.id) : [],
       end: over ? g.end : null,
       remain: g.deadline ? Math.max(0, g.deadline - Date.now()) : null, total: g.total,
-      busy: g.busy, error: g.error,
+      busy: g.busy, thinking: !!g.job, needKey: Date.now() < g.keyUntil, error: g.error,
     };
   }
 
@@ -120,7 +122,7 @@ class GameEngine {
     if (!p || p.host) return;
     const old = g.players.some((x) => x.host);
     g.players.forEach((x) => { x.host = x === p; });
-    Object.assign(g, { busy: false, error: "" });
+    if (!g.job) Object.assign(g, { busy: false, error: "" }); // máy chủ đang nhờ AI thì cứ để làm tiếp
     if (old && g.phase !== "LOBBY") this.note(`${p.name} là chủ phòng mới.`);
     this.commit();
   }
@@ -221,13 +223,35 @@ class GameEngine {
     this.commit();
   }
 
-  setBusy(busy, error = "") { Object.assign(this.g, { busy, busyAt: busy ? Date.now() : 0, error }); this.commit(); }
+  setBusy(busy, error = "", job = "") { Object.assign(this.g, { busy, busyAt: busy ? Date.now() : 0, error, job }); this.commit(); }
+
+  /** Máy chủ nhờ AI nghĩ cặp từ cho ván mới. */
+  think(hint) {
+    const g = this.g;
+    if (g.busy || g.players.filter((p) => p.connected).length < MIN_PLAYERS) return;
+    this.setBusy(true, "", uid(8));
+    this.events.push({ t: "job", id: g.job, name: "pair", data: { hint: text(hint, 60), used: g.used } });
+  }
+  /** Kết quả của một việc đã nhờ. Việc cũ đã bị bỏ thì không làm gì. */
+  done(id, { pair, error, keyUntil }) {
+    const g = this.g;
+    if (!g.busy || g.job !== id) return;
+    g.keyUntil = keyUntil || 0;
+    if (pair) this.dealChecked(pair); else this.setBusy(false, error);
+  }
+  /** Phòng vừa được dựng lại từ bản lưu: việc đang nhờ dở đã mất. */
+  woke() { if (this.g.busy && this.g.job) this.setBusy(false, "AI vừa bị ngắt giữa chừng. Bấm thử lại nhé."); }
+  /** Chia bài với cặp từ này nếu dùng được. */
+  dealChecked(raw) {
+    const pair = { topic: text(raw?.topic, 40), civilianWord: text(raw?.civilianWord, 40), impostorWord: text(raw?.impostorWord, 40) };
+    const bad = !pair.topic || pairProblem(pair, []) || Object.values(pair).some(hasBad);
+    if (bad) this.setBusy(false, "Cặp từ AI vừa nghĩ không dùng được. Bấm thử lại nhé."); else this.deal(pair);
+  }
 
   /* Bắt đầu ván */
   deal(pair) {
     const g = this.g;
-    g.busy = false;
-    g.error = "";
+    Object.assign(g, { busy: false, error: "", job: "", used: [...g.used, pair.civilianWord, pair.impostorWord].slice(-60) });
     this.keep((p) => p.connected);
     this.ensureHost(Date.now());
     if (g.players.length < MIN_PLAYERS) {
@@ -415,12 +439,8 @@ class GameEngine {
     const run = {
       SETTINGS: () => { if (idle) this.setSettings(data); },
       BUSY: () => { if (idle) this.setBusy(!!data?.on, data?.on ? "" : text(data?.error, 200)); },
-      DEAL: () => {
-        if (!idle) return;
-        const pair = { topic: text(data?.topic, 40), civilianWord: text(data?.civilianWord, 40), impostorWord: text(data?.impostorWord, 40) };
-        const bad = !pair.topic || pairProblem(pair, []) || Object.values(pair).some(hasBad);
-        if (bad) this.setBusy(false, "Cặp từ AI vừa nghĩ không dùng được. Bấm thử lại nhé."); else this.deal(pair);
-      },
+      THINK: () => { if (idle) this.think(data); },
+      DEAL: () => { if (idle && !g.job) this.dealChecked(data); },
       LOBBY: () => { if (g.phase === "END_GAME") this.toLobby(); },
       RESET: () => { if (idle) this.resetScores(); },
       CROWN: () => { const to = this.find(data); if (to?.connected) this.crown(to); },

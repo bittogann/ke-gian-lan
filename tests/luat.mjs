@@ -7,7 +7,7 @@ const R = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[R(a.length)];
 const must = (ok, why) => { if (!ok) throw new Error(why); };
 const PAIR = { topic: "Đồ uống", civilianWord: "Trà sữa", impostorWord: "Cà phê" };
-const TYPES = ["READY", "END_TURN", "CHAT", "GHOST", "EMOTE", "EMERGENCY", "VOTE", "GUESS", "DEAL", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "xyz", "__proto__", "constructor"];
+const TYPES = ["THINK", "READY", "END_TURN", "CHAT", "GHOST", "EMOTE", "EMERGENCY", "VOTE", "GUESS", "DEAL", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "xyz", "__proto__", "constructor"];
 const junk = () => pick([null, undefined, 1, -1, "", "a".repeat(500), {}, [], { minutes: "x", cheats: 1e9 }, true, "toString", "__proto__"]);
 const ends = {}; let results = 0, games = 0;
 

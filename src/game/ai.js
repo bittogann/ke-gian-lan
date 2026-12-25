@@ -1,8 +1,12 @@
-/* AI tạo từ khóa. Chỉ chạy trên máy của chủ phòng: key không bao giờ gửi lên máy chủ của game. */
+/*
+ * AI tạo từ khóa. Mặc định máy chủ nhờ AI của Cloudflare (makePair), không ai trong phòng thấy trước.
+ * Khi hết lượt miễn phí trong ngày thì chủ phòng dùng key riêng (generatePair): chạy trên máy họ, key không gửi lên máy chủ của game.
+ */
 import { MAX_WORDS, pairProblem, rnd } from "./config.js";
 
 // Thử lần lượt: model bị khai tử (404) hoặc hết lượt (429) thì chuyển sang model kế tiếp.
 const GROQ_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
+const CLOUDFLARE_MODELS = ["@cf/openai/gpt-oss-120b", "@cf/google/gemma-4-26b-a4b-it", "@cf/openai/gpt-oss-20b"];
 const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 
 // Chỉ là BỐI CẢNH đời thường để AI đổi hướng mỗi ván, không phải dữ liệu từ khóa hay tên chủ đề.
@@ -14,8 +18,9 @@ const ANGLES = [
 ];
 
 class FriendlyError extends Error {
-  constructor(message, { next = false, retry = false } = {}) {
+  constructor(message, { next = false, retry = false, empty = false } = {}) {
     super(message);
+    this.empty = empty; // hết lượt miễn phí trong ngày
     this.next = next; // thử model khác
     this.retry = retry; // thử lại được
   }
@@ -31,7 +36,6 @@ const detectKey = (key) => {
 function buildPrompt({ hint, used, note }) {
   const angle = ANGLES[rnd(ANGLES.length)];
   const seed = Math.random().toString(36).slice(2, 10);
-  const banned = used.slice(-400);
   return [
     "Bạn là người ra đề cho game suy luận tiếng Việt \"Kẻ Gian Lận\" (kiểu Undercover). Hãy nghĩ ra đúng 1 cặp từ khóa mới.",
     hint
@@ -47,7 +51,7 @@ function buildPrompt({ hint, used, note }) {
     "- Hai từ không đồng nghĩa, không chứa nhau, không phải tên riêng khó đoán.",
     "- Tránh các cặp kinh điển nhàm chán kiểu \"Phở - Bún\", \"Chó - Mèo\", \"Trà - Cà phê\".",
     "- Nội dung lành mạnh, không xúc phạm ai. Tên chủ đề không được chứa hay làm lộ hai từ khóa.",
-    `DANH SÁCH CẤM (ĐÃ CHƠI): ${JSON.stringify(banned)}. Tuyệt đối không dùng lại bất kỳ từ nào hoặc biến thể gần giống trong danh sách này.`,
+    `DANH SÁCH CẤM (ĐÃ CHƠI): ${JSON.stringify(used)}. Tuyệt đối không dùng lại bất kỳ từ nào hoặc biến thể gần giống trong danh sách này.`,
     note || "",
     "Chỉ trả về duy nhất một JSON, không giải thích:",
     '{"topic": "Tên loại sự vật, ngắn và cụ thể", "civilianWord": "Từ cho Người Trung Thực", "impostorWord": "Từ cho Kẻ Gian Lận"}',
@@ -128,20 +132,46 @@ function pickAI(key) {
   };
 }
 
-/** Trả về { topic, civilianWord, impostorWord } hoặc ném FriendlyError. Không có bộ từ dự phòng nào trong code. */
+/** AI của Cloudflare, gọi từ máy chủ. ai là env.AI. */
+const askCloudflare = (ai) => async (model, prompt) => {
+  let r;
+  try {
+    r = await ai.run(model, {
+      messages: [{ role: "user", content: prompt }],
+      temperature: 1,
+      max_completion_tokens: 2000,
+      ...(model.includes("gpt-oss") ? { reasoning_effort: "low" } : { chat_template_kwargs: { enable_thinking: false } }),
+    }, { signal: AbortSignal.timeout(25000) });
+  } catch (e) {
+    console.error(model, e);
+    const why = `${e?.name} ${e?.message}`;
+    if (/3036|4006|daily free|neurons/i.test(why)) throw new FriendlyError("Hết lượt AI miễn phí hôm nay.", { empty: true });
+    throw new FriendlyError("AI đang bận. Bấm thử lại nhé.", { next: true });
+  }
+  const out = r?.choices?.[0]?.message?.content ?? r?.response ?? r?.output_text ?? r?.output?.flatMap((x) => x.content || []).map((x) => x.text || "").join("");
+  return typeof out === "string" ? out : JSON.stringify(out || "");
+};
+
+/** Nhờ AI của Cloudflare. used là các từ đã chơi, từ cũ tới mới. */
+const makePair = (ai, { hint, used }) => think({ models: CLOUDFLARE_MODELS, ask: askCloudflare(ai), hint, used, shown: 80 });
+
+/** Dùng key riêng của chủ phòng. */
 async function generatePair({ hint, key, used, remember }) {
-  const { models, ask } = pickAI(key);
+  const pair = await think({ ...pickAI(key), hint, used, shown: 400 });
+  remember([...used, pair.civilianWord, pair.impostorWord]);
+  return pair;
+}
+
+/** Trả về { topic, civilianWord, impostorWord } hoặc ném FriendlyError. Không có bộ từ dự phòng nào trong code. */
+async function think({ models, ask, hint, used, shown }) {
   let mi = 0;
   let note = "";
   let last = null;
   for (let attempt = 0; attempt < 6 && mi < models.length; attempt++) {
     try {
-      const pair = parsePair(await ask(models[mi], buildPrompt({ hint, used, note })));
+      const pair = parsePair(await ask(models[mi], buildPrompt({ hint, used: used.slice(-shown), note })));
       const problem = pair ? pairProblem(pair, used) : "Lần trước bạn trả về sai định dạng. Chỉ trả về JSON hợp lệ.";
-      if (!problem) {
-        remember([...used, pair.civilianWord, pair.impostorWord]);
-        return pair;
-      }
+      if (!problem) return pair;
       note = "LƯU Ý: " + problem;
       last = new FriendlyError("AI chưa nghĩ ra cặp từ đủ mới và đủ ngắn. Bấm thử lại, hoặc đổi chủ đề gợi ý.");
       if (attempt >= 3) mi++;
@@ -155,5 +185,4 @@ async function generatePair({ hint, key, used, remember }) {
   throw last;
 }
 
-
-export { FriendlyError, detectKey, generatePair };
+export { FriendlyError, detectKey, generatePair, makePair };

@@ -8,7 +8,7 @@ import { bad, browser, clues, errors, nap, ok, room, serve, start, state, tap, u
 
 const root = process.cwd();
 const dir = mkdtempSync(join(tmpdir(), "kgl-cn-"));
-for (const f of ["src", "nhac", "migrations", "scripts", "wrangler.jsonc", "package.json", "tailwind.config.cjs"]) cpSync(join(root, f), join(dir, f), { recursive: true });
+for (const f of ["src", "tests", "nhac", "migrations", "scripts", "wrangler.jsonc", "package.json", "tailwind.config.cjs"]) cpSync(join(root, f), join(dir, f), { recursive: true });
 symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
 const build = () => execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: dir, encoding: "utf8" });
 const edit = (f, a, z) => { const p = join(dir, f); const s = readFileSync(p, "utf8"); if (!s.includes(a)) throw new Error(`không thấy "${a}"`); writeFileSync(p, s.replace(a, z)); };
@@ -47,7 +47,7 @@ try {
   await srv.stop(); edit("src/game/engine.js", "const SCHEMA = 1;", "const SCHEMA = 2;"); writeFileSync(join(dir, "migrations", "0999_thu.sql"), "-- thử\nALTER TABLE users ADD COLUMN thu INTEGER NOT NULL DEFAULT 7;\nCREATE TABLE thu (a INTEGER);\n"); build();
   srv = await serve(dir, port, join(dir, "data"));
   await Promise.all([a, x].map((p) => p.getByText("Chờ chủ phòng").waitFor({ timeout: 25000 })));
-  const s = await state(a); ok(s.v.phase === "LOBBY" && s.v.players.length === 3 && s.v.settings.waves === 3 && s.v.players[0].host, "đổi cấu trúc ván: phòng về phòng chờ, giữ người và cài đặt");
+  await until(async () => (await state(a).catch(() => null))?.v); const s = await state(a); ok(s.v.phase === "LOBBY" && s.v.players.length === 3 && s.v.settings.waves === 3 && s.v.players[0].host, "đổi cấu trúc ván: phòng về phòng chờ, giữ người và cài đặt");
   await start(h, all); ok(1, "bắt đầu ván mới được ngay");
 
   const login = await fetch(`${srv.url}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ user: "giulai", key: "ab".repeat(32) }) }).then((r) => r.json());

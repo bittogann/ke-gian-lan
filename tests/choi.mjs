@@ -8,11 +8,17 @@ try {
   const [h, a, x, c, d] = all;
   const audio = []; h.on("request", (r) => { if (/nhac\//.test(r.url())) audio.push(r.url().split("/").pop()); });
   ok(await h.getByText(/bot/i).count() === 0, "không còn chữ bot ở phòng chờ");
-  // Chủ phòng F5 đúng lúc AI đang nghĩ
-  await h.fill("#api-key", "gsk_thu"); await tap(h, "Bắt đầu"); await a.getByText("AI đang soạn").waitFor(); await h.reload();
+  ok(await h.locator("#api-key").count() === 0, "chủ phòng không phải dán key");
+  // Hết lượt AI miễn phí: hiện ô dán key, dùng key riêng. F5 đúng lúc AI của key riêng đang nghĩ.
+  const topic = async (t) => { await tap(h, /Chỉnh/); await h.fill("#topic-hint", t); await tap(h, "Xong"); };
+  await topic("het luot"); await tap(h, "Bắt đầu"); await Promise.all(all.map((p) => p.getByText("Hôm nay game đã hết lượt chơi").waitFor()));
+  ok(await h.locator("#api-key").count() === 0, "hết lượt miễn phí: cả phòng đọc được lời báo, không ai bị hiện ô dán key"); await h.screenshot({ path: "/tmp/kgl-key.png" }); await a.screenshot({ path: "/tmp/kgl-key-khach.png" });
+  ok(await a.getByText(/key/i).count() === 0, "người thường không thấy chữ nào về key");
+  await tap(h, "Bạn có key AI riêng?"); await h.locator("#api-key").waitFor(); await h.screenshot({ path: "/tmp/kgl-key-sheet.png" });
+  await h.fill("#api-key", "gsk_thu"); await tap(h, "Xong"); await tap(h, "Bắt đầu"); await a.getByText("AI đang soạn").waitFor(); await h.reload();
   ok(await until(async () => !(await state(a)).v.busy, 6000), "chủ phòng F5 lúc AI đang nghĩ: phòng không bị treo");
   await h.getByTestId("code").waitFor();
-  await start(h, all);
+  await start(h, all); ok((await state(a)).v.phase === "DISCUSSION", "chơi tiếp được bằng key riêng");
   const words = await Promise.all(all.map(async (p) => (await state(p)).me.word));
   const cheat = all[words.findIndex((w) => w.startsWith("Gian"))];
   ok(words.filter((w) => w.startsWith("Gian")).length === 1 && words.every(Boolean), "mỗi máy một từ");
@@ -47,7 +53,9 @@ try {
   await h.screenshot({ path: "/tmp/kgl-het.png" }); ok(!/bot/i.test(await h.locator("body").innerText()), "màn hết ván không còn chữ bot");
   ok(audio.some((f) => f.startsWith("van-")) && audio.includes("bo-phieu.mp3"), "nhạc trong ván và lúc bỏ phiếu được tải");
   // Ván hai có cả người vào muộn; chủ phòng rời giữa ván
-  await tap(h, /AI Tạo/i); const six = [...all, late]; await Promise.all(six.map((p) => tap(p, "ghi nhớ"))); await late.getByTestId("board").waitFor(); ok((await state(late)).me.word, "ván sau: người vào muộn được chơi");
+  await tap(h, /AI Tạo/i); await late.getByRole("button", { name: "ghi nhớ" }).waitFor();
+  const peek = await device(b, url, "Ghé", {}); await tap(peek, "Tìm phòng"); await peek.fill("#find-code", h.code); await tap(peek, /^Vào$/); await tap(peek, "Vào phòng"); await peek.getByText(/từ ván sau/).first().waitFor(); ok(1, "vào phòng đúng lúc mọi người đang xem từ: ngồi xem được"); await peek.close();
+  const six = [...all, late]; await Promise.all(six.map((p) => tap(p, "ghi nhớ"))); await late.getByTestId("board").waitFor(); ok((await state(late)).me.word, "ván sau: người vào muộn được chơi");
   await a.setViewportSize({ width: 320, height: 568 }); await nap(200); ok(await wide(a), "màn 320 px không tràn ngang");
   await tap(h, "Cài đặt"); await tap(h, /Rời/); await h.getByText("sẽ lên làm chủ phòng").waitFor(); await tap(h, "Rời đi"); await a.getByText("Bạn là chủ phòng mới").waitFor(); ok((await state(a)).v.phase !== "LOBBY", "chủ phòng rời: người kế lên thay ngay, ván chạy tiếp");
   ok(await h.getByRole("button", { name: "Tạo phòng" }).count() === 1, "người rời về màn hình chính");

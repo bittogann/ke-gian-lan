@@ -142,6 +142,19 @@ const tests = {
     ok(await a.until((x) => x.v.clues.length === 1, 30000), "cả phòng ngồi im: máy chủ vẫn tự chuyển lượt khi hết 60 giây");
     clearInterval(beat);
   },
+  async "AI trên máy chủ nghĩ từ"() {
+    const { all: [a, b, c] } = await table(3);
+    b.act("THINK", ""); await nap(300); ok(!a.v.busy, "người thường không gọi AI được");
+    a.act("THINK", "cham"); a.act("THINK", "cham"); await b.until((x) => x.v.busy);
+    ok(b.v.thinking && ![a, b, c].some((x) => /Lành|Gian\d/.test(x.raw)), "trong lúc AI nghĩ không máy nào biết từ, kể cả chủ phòng");
+    a.send({ t: "LEAVE" }); await b.until((x) => x.host); const d = new Bot(b.code, "Bốn"); await d.until((x) => x.v);
+    await Promise.all([b, c, d].map((x) => x.until((y) => y.me?.word)));
+    ok([b, c, d].filter((x) => x.me.word.startsWith("Gian")).length === 1, "chủ phòng rời lúc AI đang nghĩ: ván vẫn bắt đầu, không cần key");
+    ok([b, c, d].every((x) => !x.raw.includes(x.me.word.startsWith("Gian") ? "Lành" : "Gian")), "mỗi máy chỉ nhận từ của mình");
+    const t = await table(3); t.all[0].act("THINK", "doi model"); await t.all[1].until((x) => x.me?.word); ok(t.all[1].v.phase === "ROLE_REVEAL", "model chính bận thì tự chuyển model khác");
+    const u = await table(3); u.all[0].act("THINK", "hong"); await u.all[0].until((x) => x.v.error); ok(u.all[0].v.needKey && !u.all[0].v.busy && u.all[0].v.phase === "LOBBY", "AI hỏng hẳn: báo lỗi, cho dùng key riêng");
+    u.all[0].act("BUSY", { on: true }); u.all[0].act("DEAL", PAIR); await u.all[1].until((x) => x.me?.word); ok(u.all[1].v.phase === "ROLE_REVEAL", "key riêng của chủ phòng vẫn dùng được");
+  },
   async "nguồn lạ"() {
     const code = await open();
     const r = await new Promise((go) => { const w = new WebSocket(`${BASE.replace("http", "ws")}/api/room?code=${code}`, { headers: { origin: "https://xau.example" } }); w.onopen = () => go("open"); w.onerror = () => go("no"); });

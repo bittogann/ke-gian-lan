@@ -7,7 +7,7 @@ import { hasBad } from "../game/filter.js";
 import { newCode } from "../game/config.js";
 import { BUILD } from "./build.js";
 import { ready } from "./bang.js";
-import { log, logError, openRooms } from "./data.js";
+import { count, log, logError, openRooms } from "./data.js";
 
 export { Room } from "./room.js";
 
@@ -37,11 +37,9 @@ const bannedText = (t) => (t >= FOREVER ? "Tài khoản này đã bị khóa." :
 
 /** Đếm một lần thử. Vượt mức thì chặn tới khi hết hạn. */
 async function limit(db, key, max, ms) {
-  const now = Date.now();
-  const r = await db.prepare("INSERT INTO tries (k, n, until) VALUES (?1, 1, ?2) ON CONFLICT (k) DO UPDATE SET n = CASE WHEN until < ?3 THEN 1 ELSE n + 1 END, until = CASE WHEN until < ?3 THEN ?2 ELSE until END RETURNING n")
-    .bind(key, now + ms, now).first();
-  if (r.n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng" }[key[0]]).run();
-  if (r.n > max) throw new Bad(429, "Thử quá nhiều lần. Hãy đợi ít phút rồi làm lại.");
+  const n = await count(db, key, ms);
+  if (n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng" }[key[0]]).run();
+  if (n > max) throw new Bad(429, "Thử quá nhiều lần. Hãy đợi ít phút rồi làm lại.");
 }
 
 async function openSession(db, uid) {
@@ -262,6 +260,8 @@ const before = (url) => { const n = Number(url.searchParams.get("before")); retu
 const boss = (me) => { if (!need(me).admin) throw new Bad(403, "Chỉ quản trị viên dùng được."); };
 /** Phòng nằm ở máy chủ châu Á, gần người chơi. */
 const roomOf = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code), { locationHint: "apac" });
+/** Địa chỉ mạng chỉ dùng để đếm lượt, và chỉ ở dạng băm. */
+const maskIp = async (req) => (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
 const need = (me) => { if (!me) throw new Bad(401, "Bạn cần đăng nhập lại."); return me; };
 
 export default {
@@ -275,7 +275,7 @@ export default {
         if (req.headers.get("upgrade") !== "websocket" || !/^[A-Z0-9]{5}$/.test(code)) throw new Bad(400, "Đường dẫn phòng không hợp lệ.");
         if (req.headers.get("origin") !== url.origin) throw new Bad(403, "Yêu cầu bị từ chối.");
         const me = await whoami(req, env.DB);
-        return await roomOf(env, code).fetch(new Request(url, { headers: { upgrade: "websocket", "x-kgl-uid": me?.id || "" } }));
+        return await roomOf(env, code).fetch(new Request(url, { headers: { upgrade: "websocket", "x-kgl-uid": me?.id || "", "x-kgl-ip": await maskIp(req) } }));
       }
       const run = routes[`${req.method} ${url.pathname}`];
       if (!run) throw new Bad(404, "Không có đường dẫn này.");
@@ -289,7 +289,7 @@ export default {
         try { body = JSON.parse(text || "{}"); } catch { throw new Bad(400, "Dữ liệu không đọc được."); }
         if (!body || typeof body !== "object") throw new Bad(400, "Dữ liệu không đọc được.");
       }
-      const ip = (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
+      const ip = await maskIp(req);
       const db = env.DB;
       return await run({ db, body, url, ip, env, ctx, me: await whoami(req, db) });
     } catch (e) {

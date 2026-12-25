@@ -8,6 +8,8 @@
   // Mỗi phòng chơi là một Room. Có bản mới thì phòng đang chơi đợi lúc rảnh, tối đa 5 phút, rồi mới chuyển sang.
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }], "code_update_strategy": { "mode": "deferred", "max_delay": 300 } },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // AI của Cloudflare, tạo từ khóa. Không cần key, có lượt miễn phí mỗi ngày.
+  "ai": { "binding": "AI" },
   "vars": { "ADMIN_USER": "bittogan" },
   "observability": { "enabled": false }
 }

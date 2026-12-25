@@ -2,7 +2,7 @@
  * KẺ GIAN LẬN: "Ai đang nói dối giữa chúng ta?"
  * Giao diện. Chỉ đọc "view" công khai và từ khóa của chính mình do máy chủ gửi về.
  *   Luật chơi        ../game/engine.js (chạy trên máy chủ)
- *   AI tạo từ khóa   ../game/ai.js (chạy trên máy của người làm chủ phòng, khóa AI không đi đâu khác)
+ *   AI tạo từ khóa   ../game/ai.js (chạy trên máy chủ; hết lượt miễn phí thì chạy trên máy chủ phòng với key riêng của họ)
  *   Nền online       ../online/ (thêm tính năng thì không cần đụng tới)
  */
 import React, { useId, useState, useEffect, useRef, useMemo } from "react";
@@ -981,11 +981,7 @@ function AccountGate({ onCreate, onLogin, onGuest, onBack }) {
       </>}
     >
       <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-5">
-        <Hero className="w-full flex-1 min-h-[120px] max-h-[260px] max-[340px]:hidden" />
-        <dl className="w-full space-y-3">
-          <div className={`${GLASS} p-4`}><dt className="font-extrabold text-lg">Tài khoản</dt><dd className="text-slate-300">Dùng ảnh riêng, giữ điểm và lên hạng.</dd></div>
-          <div className={`${GLASS} p-4`}><dt className="font-extrabold text-lg">Khách</dt><dd className="text-slate-300">Vào chơi ngay, điểm không tính hạng.</dd></div>
-        </dl>
+        <Hero className="w-full flex-1 min-h-[120px] max-h-[340px]" />
       </div>
     </Screen>
   );
@@ -1187,7 +1183,7 @@ function KeyField({ value, onChange }) {
     <div className="shrink-0">
       <div className="relative">
         <KeyRound size={18} className="absolute left-3 top-[15px] text-slate-400" />
-        <input id="api-key" type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="Dán API Key miễn phí" aria-label="API Key Groq hoặc Gemini" autoComplete="off" spellCheck={false} className={`${FIELD} pl-10 pr-28 ${value && !kind ? "!border-[#EF4444]" : kind ? "!border-[#10B981]" : ""}`} />
+        <input id="api-key" type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="Dán key vào đây" aria-label="API Key Groq hoặc Gemini" autoComplete="off" spellCheck={false} className={`${FIELD} pl-10 pr-28 ${value && !kind ? "!border-[#EF4444]" : kind ? "!border-[#10B981]" : ""}`} />
         <div className="absolute right-1 top-0.5 flex items-center">
           {value && <span className={`text-[13px] font-extrabold ${kind ? "text-[#34D399]" : "text-[#FF8A8A]"}`}>{kind === "groq" ? "Groq" : kind === "gemini" ? "Gemini" : "Sai loại"}</span>}
           <IconBtn label={show ? "Ẩn key" : "Hiện key"} onClick={() => setShow(!show)}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</IconBtn>
@@ -1197,6 +1193,23 @@ function KeyField({ value, onChange }) {
         Lấy key miễn phí tại <a className="underline font-bold text-[#8FC1F5]" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Groq</a> hoặc <a className="underline font-bold text-[#8FC1F5]" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>. Key chỉ lưu trên máy này.
       </p>
     </div>
+  );
+}
+
+/** Lối phụ cho chủ phòng khi AI miễn phí không dùng được. Người chơi khác không thấy. */
+function OwnKey({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="w-full min-h-[44px] text-[14px] font-semibold text-slate-300 underline underline-offset-4">{detectKey(value) ? "Đang dùng key AI của bạn" : "Bạn có key AI riêng?"}</button>
+      {open && (
+        <Sheet title="Key AI riêng" onClose={() => setOpen(false)}>
+          <p className="text-slate-200 mb-3">Không bắt buộc. Ai đã có key của Groq hoặc Gemini thì dán vào để cả phòng chơi tiếp ngay.</p>
+          <KeyField value={value} onChange={onChange} />
+          <Btn className="w-full mt-4" onClick={() => setOpen(false)}>Xong</Btn>
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -1221,16 +1234,19 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onLeav
   const [ranks, setRanks] = useState(false);
   const [sure, setSure] = useState(false);
   const top = view.players.filter((p) => p.rank === 1);
-  const needKey = isHost && !detectKey(apiKey);
   return (
     <Screen
       top={<TopBar title="Phòng chờ" onBack={onLeave}><span className="flex items-center gap-1.5 font-bold text-slate-200" aria-label={`${n} người chơi`}><Users size={18} />{n}</span></TopBar>}
       foot={isHost ? <>
-        {view.error && <Alert onClose={() => ctl.clearError()}>{view.error}</Alert>}
+        {(ctl.keyError || view.error) && <Alert onClose={() => ctl.clearError()}>{ctl.keyError || view.error}</Alert>}
+        {view.needKey && <OwnKey value={apiKey} onChange={setApiKey} />}
         <Btn disabled={live < MIN_PLAYERS || view.busy} onClick={() => ctl.start()}>
           {live < MIN_PLAYERS ? `Cần thêm ${MIN_PLAYERS - live} người` : <><Sparkles size={22} />Bắt đầu ván mới</>}
         </Btn>
-      </> : <div className={`${GLASS} min-h-[52px] grid place-items-center font-bold text-slate-200`}>Chờ chủ phòng bắt đầu…</div>}
+      </> : <>
+        {view.error && <Alert>{view.error}</Alert>}
+        <div className={`${GLASS} min-h-[52px] grid place-items-center font-bold text-slate-200`}>Chờ chủ phòng bắt đầu…</div>
+      </>}
     >
       <div className="flex-1 flex flex-col justify-center gap-5 pb-1">
         <button type="button" onClick={invite} className="sticker shrink-0 rounded-2xl bg-[#0A56C2] flex items-center px-4 py-2 mx-1 mt-1 active:scale-95 transition-transform text-left">
@@ -1245,7 +1261,6 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onLeav
             <ChevronRight className="shrink-0 text-slate-400" />
           </button>
         )}
-        {needKey && <KeyField value={apiKey} onChange={setApiKey} />}
         <button type="button" disabled={!isHost} onClick={() => setSetup(true)} className={`${GLASS} shrink-0 px-4 py-3 flex items-center gap-3 text-left`}>
           <span className="flex-1 min-w-0"><b className="block">{s.cheats} Kẻ Gian Lận{withWhite(s, n) ? `, 1 ${WHITE}` : ""}{withClown(s, n) ? `, 1 ${CLOWN}` : ""}</b><span className="block text-[14px] text-slate-300">{s.waves} đợt gợi ý, tranh luận {s.minutes} phút, bỏ phiếu {s.voteSec} giây</span>{isHost && <span className="block text-[14px] text-slate-300 truncate">Chủ đề: {hint.trim() || "AI tự nghĩ"}</span>}<span className="block text-[14px] text-slate-300">{s.open ? "Phòng công khai" : "Phòng riêng, vào bằng mã"}</span></span>
           {isHost && <span className="font-bold text-[#F59E0B]">Chỉnh</span>}
@@ -1269,7 +1284,6 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onLeav
             <Stepper label="Thời gian bỏ phiếu" value={`${s.voteSec} giây`} canDown={vi > 0} canUp={vi < VOTE_SECONDS.length - 1} onDown={() => ctl.settings({ voteSec: VOTE_SECONDS[vi - 1] })} onUp={() => ctl.settings({ voteSec: VOTE_SECONDS[vi + 1] })} />
             <Switch id="open-room" label="Hiện trong Tìm phòng" note={s.open ? "Ai cũng thấy và vào được" : "Chỉ vào được bằng mã"} on={s.open} onChange={(open) => ctl.settings({ open })} />
             <input id="topic-hint" value={hint} maxLength={60} onChange={(e) => setHint(e.target.value)} placeholder="Chủ đề (để trống cho AI tự nghĩ)" aria-label="Chủ đề gợi ý" autoComplete="off" className={`${FIELD} shrink-0`} />
-            {!needKey && <KeyField value={apiKey} onChange={setApiKey} />}
             <Btn className="sticky bottom-0" onClick={() => setSetup(false)}>Xong</Btn>
           </div>
         </Sheet>
@@ -1286,7 +1300,7 @@ const PhaseBar = ({ view, title, sub }) => (
   </header>
 );
 
-function RoleReveal({ view, mine, word, clown, ctl }) {
+function RoleReveal({ view, me, mine, word, clown, ctl }) {
   const inGame = view.players.filter((p) => p.inGame);
   const ready = inGame.filter((p) => p.ready).length;
   if (!mine?.inGame) return <Spectate view={view} me={me} text="Ván đang chạy. Bạn sẽ vào từ ván sau." />;
@@ -1648,7 +1662,7 @@ function Ranking({ view, me }) {
   );
 }
 
-function EndGame({ view, me, isHost, tierUp, ctl, onLeave }) {
+function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) {
   const { winner, how, honest, cheat, guesses } = view.end;
   const hat = view.players.find((p) => p.role === "white");
   const titles = (view.end.titles || []).map((t) => ({ ...t, p: view.players.find((p) => p.id === t.id) })).filter((t) => t.p && TITLES[t.k]);
@@ -1659,9 +1673,13 @@ function EndGame({ view, me, isHost, tierUp, ctl, onLeave }) {
     <Screen
       top={<TopBar title="Tổng kết" onBack={onLeave} />}
       foot={isHost ? <>
-        {view.error && <Alert onClose={() => ctl.clearError()}>{view.error}</Alert>}
+        {(ctl.keyError || view.error) && <Alert onClose={() => ctl.clearError()}>{ctl.keyError || view.error}</Alert>}
+        {view.needKey && <OwnKey value={apiKey} onChange={setApiKey} />}
         <div className="flex gap-3"><Btn kind="ghost" onClick={() => ctl.toLobby()}>Phòng chờ</Btn><Btn className="flex-1" disabled={view.busy} onClick={() => ctl.start()}><Sparkles size={22} />AI Tạo Ván Mới</Btn></div>
-      </> : <div className={`${GLASS} min-h-[52px] grid place-items-center font-bold text-slate-200`}>Chờ chủ phòng mở ván mới…</div>}
+      </> : <>
+        {view.error && <Alert>{view.error}</Alert>}
+        <div className={`${GLASS} min-h-[52px] grid place-items-center font-bold text-slate-200`}>Chờ chủ phòng mở ván mới…</div>
+      </>}
     >
       <div className={`sticker rounded-3xl mx-1 mt-1 px-4 pt-3 pb-4 shrink-0 text-center ${ROLE_LOOK[winner]}`}>
         <div className="flex justify-center -mb-1">{view.players.filter((p) => p.won).slice(0, 5).map((p) => <Face key={p.id} i={p.avatar} className="w-16 h-16 -mx-1" />)}</div>
@@ -1992,7 +2010,8 @@ export default function KeGianLan() {
   const [apiKey, setApiKeyState] = useState(() => local.get("apiKey", ""));
   const [hint, setHint] = useState("");
   const link = useRef(null); // RoomLink khi đang ở trong phòng
-  const thinking = useRef(false); // máy này đang nhờ AI nghĩ từ cho ván mới
+  const [keyError, setKeyError] = useState("");
+  const thinking = useRef(false); // máy này đang nhờ AI bằng key riêng
   const [toast, setToast] = useState("");
 
   const setApiKey = (k) => { setApiKeyState(k); local.set("apiKey", k); };
@@ -2158,28 +2177,31 @@ export default function KeGianLan() {
     return {
       act,
       settings(patch) { Object.entries(patch).forEach(([k, v]) => { if (k !== "cheats") local.set(k, v); }); act("SETTINGS", patch); },
-      clearError: () => act("BUSY", {}),
+      clearError: () => { setKeyError(""); act("BUSY", {}); },
       toLobby: () => act("LOBBY"),
       resetScores: () => act("RESET"),
       kick: (id) => act("KICK", id),
     };
   }, []);
   people.crown = isHost && phase === "LOBBY" ? (id) => ctl.act("CROWN", id) : null;
+  ctl.keyError = keyError;
   ctl.start = async () => {
     if (!isHost || view.busy || thinking.current) return;
-    // Chủ mới lên thay thường chưa có mã AI: đưa về phòng chờ, nơi có ô nhập.
-    if (phase === "END_GAME" && !detectKey(apiKey)) { ctl.toLobby(); return; }
+    // Bình thường máy chủ tự nhờ AI. Chỉ khi hết lượt miễn phí và chủ phòng có key riêng thì mới dùng key đó.
+    setKeyError("");
+    if (!view.needKey || !detectKey(apiKey)) { ctl.act("THINK", hint.trim()); return; }
     thinking.current = true;
     ctl.act("BUSY", { on: true });
     try {
       ctl.act("DEAL", await generatePair({ key: apiKey, hint: hint.trim(), used: local.get("usedWords", []), remember: (list) => local.set("usedWords", list) }));
     } catch (err) {
-      ctl.act("BUSY", { error: err instanceof FriendlyError ? err.message : "Có lỗi bất ngờ. Thử lại nhé." });
+      setKeyError(err instanceof FriendlyError ? err.message : "Có lỗi bất ngờ. Thử lại nhé."); // chỉ chủ phòng cần biết
+      ctl.act("BUSY", {});
     }
     thinking.current = false;
   };
   // Chủ phòng tải lại trang giữa lúc AI đang nghĩ: bỏ lần đó để bấm lại được ngay.
-  useEffect(() => { if (view?.busy && isHost && !thinking.current) ctl.act("BUSY", {}); }, [view?.busy, isHost]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (view?.busy && !view.thinking && isHost && !thinking.current) ctl.act("BUSY", {}); }, [view?.busy, isHost]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Âm thanh và rung theo diễn biến */
   const ended = phase === "END_GAME" ? `${view.rid}|${view.gid}` : "";
@@ -2218,7 +2240,7 @@ export default function KeGianLan() {
   else if (phase === "VOTING") body = <Voting {...common} />;
   else if (phase === "RESOLUTION") body = <Resolution {...common} />;
   else if (phase === "COMEBACK") body = <Comeback key={view.asker} {...common} />;
-  else if (phase === "END_GAME") body = <EndGame {...common} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
+  else if (phase === "END_GAME") body = <EndGame {...common} apiKey={apiKey} setApiKey={setApiKey} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
 
   return (
     <div className="kgl fixed inset-0 h-[100dvh] overflow-hidden bg-[#090D16] text-white select-none flex items-center justify-center" onPointerDown={() => Sound.unlock()}>

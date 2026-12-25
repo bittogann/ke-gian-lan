@@ -5,8 +5,9 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { GameEngine } from "../game/engine.js";
+import { runJob } from "../game/jobs.js";
 import { BUILD } from "./build.js";
-import { award, forget, list, logError, profileOf } from "./data.js";
+import { award, count, forget, list, logError, profileOf } from "./data.js";
 
 const SWEEP_MS = 20e3; // bao lâu kiểm tra kết nối chết một lần
 const DEAD_MS = 45e3; // không có tín hiệu chừng này thì coi là đã rớt
@@ -27,7 +28,7 @@ export class Room extends DurableObject {
     this.rate = new WeakMap();
     // Trả lời "ping" ngay cả khi phòng đang ngủ, không tốn thời gian chạy.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    ctx.blockConcurrencyWhile(() => this.load());
+    ctx.blockConcurrencyWhile(async () => { await this.load(); this.game?.woke(); });
   }
 
   /* ── Lưu và khôi phục ── */
@@ -59,6 +60,7 @@ export class Room extends DurableObject {
     const events = game.events.splice(0);
     for (const ev of events) {
       if (ev.t === "result" && ev.rows.length > 1) r.pending.push({ game: ev.game, rows: ev.rows });
+      else if (ev.t === "job") this.ctx.waitUntil(this.work(ev));
       else if (ev.t === "kick") {
         if (r.seats[ev.id]) r.kicked = [...r.kicked, r.seats[ev.id].hash, r.seats[ev.id].uid].filter(Boolean).slice(-100);
         delete r.seats[ev.id];
@@ -75,6 +77,16 @@ export class Room extends DurableObject {
     this.publish();
     if (r.pending.length) this.ctx.waitUntil(this.settle());
     await this.schedule();
+  }
+  /** Làm một việc chậm mà luật chơi nhờ, trong lúc phòng vẫn nhận thao tác bình thường. */
+  async work({ id, name, data }) {
+    const host = this.game.g.players.find((p) => p.host)?.id;
+    const { ip, uid } = this.of(host)[0]?.deserializeAttachment() || {};
+    const result = await runJob(name, data, { env: this.env, who: { ip, uid }, take: async (key, max, ms) => (await count(this.env.DB, key, ms)) <= max });
+    if (result.fault) this.complain(`job ${name}`, result.fault);
+    if (!this.r) return;
+    await this.guard("job", () => this.game.done(id, result));
+    if (this.game?.dirty) await this.commit();
   }
   store() { this.ctx.storage.put("room", { room: this.r, game: this.game.save() }); }
   async destroy(why) {
@@ -157,7 +169,7 @@ export class Room extends DurableObject {
   async fetch(req) {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ uid: req.headers.get("x-kgl-uid") || "", at: Date.now() });
+    server.serializeAttachment({ uid: req.headers.get("x-kgl-uid") || "", ip: req.headers.get("x-kgl-ip") || "", at: Date.now() });
     if (!this.r) { send(server, { t: "REJECT", gone: true, why: "Phòng này không còn mở. Kiểm tra lại mã, hoặc tạo phòng mới." }); shut(server, 4004, "none"); }
     else if (this.sockets().length > MAX_SOCKETS) { send(server, { t: "REJECT", why: "Phòng đang có quá nhiều kết nối. Thử lại sau nhé." }); shut(server, 4005, "busy"); }
     return new Response(null, { status: 101, webSocket: client });
@@ -198,7 +210,7 @@ export class Room extends DurableObject {
   }
   async hello(ws, m) {
     if (typeof m.seat !== "string" || m.seat.length < 16 || m.seat.length > 64) { shut(ws, 4003, "seat"); return; }
-    const { uid, id: seated } = ws.deserializeAttachment() || {};
+    const { uid, ip, id: seated } = ws.deserializeAttachment() || {};
     if (seated) return; // mỗi kết nối chỉ ngồi một chỗ
     const hash = await seal(m.seat);
     const who = await this.identify(uid, m);
@@ -226,7 +238,7 @@ export class Room extends DurableObject {
     r.used = true;
     // Cùng một chỗ mở ở hai nơi: chỉ giữ nơi mới nhất.
     this.of(id).forEach((old) => { if (old === ws) return; old.serializeAttachment({}); send(old, { t: "REJECT", why: "Bạn đã mở phòng này ở một cửa sổ khác." }); shut(old, 4006, "moved"); });
-    ws.serializeAttachment({ uid, id, at: Date.now(), sent: [] });
+    ws.serializeAttachment({ uid, ip, id, at: Date.now(), sent: [] });
     game.back(id);
     send(ws, { t: "WELCOME", id, code: r.code, seq: r.seats[id].seq, build: BUILD });
     await this.commit();
