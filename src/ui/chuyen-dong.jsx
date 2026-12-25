@@ -54,14 +54,14 @@ const MOTION = `
 .kgl .claw{animation:mclaw 1.2s both;transform-origin:0 0}@keyframes mclaw{0%{transform:scaleY(0);opacity:1}14%,55%{transform:none;opacity:1}100%{transform:none;opacity:0}}
 .kgl .quake{animation:mquake .4s .35s both}@keyframes mquake{20%{transform:translate(-6px,3px)}40%{transform:translate(6px,-3px)}60%{transform:translate(-4px,-2px)}80%{transform:translate(3px,2px)}}
 
-.kgl .dusk{animation:mdusk 2s both}@keyframes mdusk{0%{opacity:0}8%,84%{opacity:1}100%{opacity:0}}
+.kgl .dusk{animation:mdusk 3.5s both}@keyframes mdusk{0%{opacity:0}5%,92%{opacity:1}100%{opacity:0}}
 .kgl .dusk .day{animation:mfade .9s .1s both ease-in}
 .kgl .dusk .sun{animation:mset .8s .1s both ease-in}@keyframes mset{100%{transform:translateY(330px)}}
 .kgl .dusk .moon{animation:mmoon 1s .35s both cubic-bezier(.3,1.2,.5,1)}@keyframes mmoon{0%{transform:translateY(420px)}}
 .kgl .dusk .stars{animation:mnow .5s .7s both}
 .kgl .dusk .lit{animation:mnow .2s .8s both}
 .kgl .dusk .beast{animation:mbeast .45s .4s both cubic-bezier(.3,1.4,.5,1)}@keyframes mbeast{0%{transform:translateY(190px)}}
-.kgl .dusk .howl.live .m-wolfhead{animation-duration:1.7s;animation-delay:.3s}
+.kgl .dusk .howl.live .m-wolfhead{animation-duration:2.6s;animation-delay:.4s}
 .kgl .dusk .name{animation:mtold .35s .45s both cubic-bezier(.3,1.6,.5,1)}
 `;
 

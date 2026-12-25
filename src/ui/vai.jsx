@@ -285,7 +285,7 @@ const Nightfall = ({ round, onClose }) => (
       <path d="M0 700 V486 L34 456 L70 486 V466 L112 430 L152 466 V474 H238 V460 L278 426 L318 460 V484 L352 454 L390 486 V700 Z" fill="#070B1C" />
       <path className="lit" d="M103 482 h16 v18 h-16 Z M270 480 h16 v18 h-16 Z M28 500 h13 v15 h-13 Z M346 500 h13 v15 h-13 Z" fill="#F59E0B" />
     </svg>
-    <div className="name absolute inset-x-0 bottom-[14%] text-center"><p className="comic title text-[60px] leading-tight">Đêm {round}</p><p className="font-bold text-lg mt-3">Cả làng đi ngủ</p></div>
+    <div className="name absolute inset-x-0 bottom-[14%] text-center"><p className="comic title text-[60px] leading-tight">Đêm {round}</p><p className="font-bold text-lg mt-3">Trời tối rồi, mọi người nhắm mắt lại</p></div>
   </div>
 );
 

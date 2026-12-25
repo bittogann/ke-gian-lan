@@ -4,9 +4,11 @@
  * mọi thứ về ván đi qua các hàm ghi ở đầu src/game/engine.js. Thêm tính năng thì không cần sửa tệp này.
  */
 import { DurableObject } from "cloudflare:workers";
+import { MAX_PLAYERS } from "../game/config.js";
 import { gameOf, openGame, swapGame } from "../game/games.js";
 import { runJob } from "../game/jobs.js";
 import { BUILD } from "./build.js";
+import { markSeen } from "./friends.js";
 import { award, count, forget, list, logError, profileOf } from "./data.js";
 
 const SWEEP_MS = 20e3; // bao lâu kiểm tra kết nối chết một lần
@@ -95,6 +97,7 @@ export class Room extends DurableObject {
   }
   store() { this.ctx.storage.put("room", { room: this.r, game: this.game.save() }); }
   async destroy(why) {
+    this.attend([]);
     const { code, pending } = this.r;
     this.r = null;
     this.game = null;
@@ -169,6 +172,12 @@ export class Room extends DurableObject {
     this.game.setSettings(settings);
     await this.commit();
     return true;
+  }
+  /** Tài khoản này có đang ngồi trong phòng không? Dùng để kiểm tra trước khi họ mời bạn. */
+  async seated(uid) {
+    const g = this.game?.g;
+    if (!this.r || !uid || !g.players.some((p) => p.pid === uid && p.connected)) return null;
+    return { game: this.game.kind, full: g.players.length >= MAX_PLAYERS };
   }
   /** Lối vào từ worker, đã kiểm tra nguồn và tài khoản. */
   async fetch(req) {
@@ -289,9 +298,21 @@ export class Room extends DurableObject {
 
   /* ── Cơ sở dữ liệu chung ── */
 
+  /** Ghi ai đang ngồi ở đây để bạn bè họ thấy đang online. Chỉ ghi khi có người ra vào, và nhắc lại thưa. */
+  attend(here) {
+    const { r } = this;
+    const was = r.here || { ids: [], at: 0 };
+    const stale = here.length > 0 && Date.now() - was.at > LIST_MS;
+    const fresh = stale ? here : here.filter((id) => !was.ids.includes(id));
+    const gone = was.ids.filter((id) => !here.includes(id));
+    if (!fresh.length && !gone.length) return;
+    r.here = { ids: here, at: stale || !was.ids.length ? Date.now() : was.at };
+    this.ctx.waitUntil(markSeen(this.env.DB, r.code, fresh, gone).catch((e) => this.complain("seen", e)));
+  }
   /** Treo, sửa hoặc gỡ tin ở mục Tìm phòng. */
   publish() {
     const { r } = this;
+    this.attend(this.game.g.players.filter((p) => p.pid && p.connected).map((p) => p.pid));
     const info = r.used && !r.emptyAt ? this.game.info() : null;
     const text = info ? JSON.stringify(info) : "";
     const old = r.listed;

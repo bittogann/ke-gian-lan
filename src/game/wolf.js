@@ -10,6 +10,7 @@
 import { MINUTES, VOTE_SECONDS, rnd, shuffle } from "./config.js";
 import { MIN_WOLF, NIGHT_SECONDS, ROLES, SKIP, SPECIALS, WOLF_DEFAULTS, WT, deckOf, maxWolves, usualWolves, wolfCount } from "./wolf-config.js";
 import { Table, titler } from "./table.js";
+import { freshLog, noteGone, noteTry, tellAll } from "./nhat-ky.js";
 
 /** Tăng số này khi đổi cấu trúc dữ liệu của ván Ma Sói. Có chữ "wolf" để bản chỉ biết Gián Điệp không đọc nhầm. */
 const SCHEMA = "wolf-1";
@@ -46,10 +47,10 @@ class WolfEngine extends Table {
       news: null, // tin đang báo: { kind: "dawn" | "shot", dead: [mã], by }
       hunt: null, // Thợ Săn đang chờ bắn
       then: "", // báo tin xong thì sang "day" hay "night"
-      log: [], // nhật ký ván, chỉ công bố khi hết ván
+      ...freshLog(), // nhật ký ván, chỉ công bố khi hết ván
     };
   }
-  reset() { return { deck: null, acts: {}, pack: [], bite: null, saved: false, news: null, hunt: null, then: "", log: [] }; }
+  reset() { return { deck: null, acts: {}, pack: [], bite: null, saved: false, news: null, hunt: null, then: "", ...freshLog() }; }
   wolves() { return this.alive().filter(isWolf); }
 
   fit() { const { settings: s, players } = this.g; if (s.wolves) s.wolves = Math.min(s.wolves, maxWolves(Math.max(MIN_WOLF, players.length))); }
@@ -198,7 +199,8 @@ class WolfEngine extends Table {
     }
     const seer = this.alive().find((p) => p.role === "seer");
     const saw = seer?.seen.find((x) => x.night === g.round);
-    g.log.push({ night: g.round, bite: g.bite, guard: guard?.last || null, saw: saw ? { id: saw.id, wolf: saw.wolf } : null, heal: false, poison: null, dead: [], shot: null });
+    // acts: ai chọn ai đêm nay, kể cả người chỉ nghi ngờ. witch, hunter: người đã dùng bình hoặc nổ súng.
+    g.log.push({ night: g.round, acts: { ...g.acts }, witch: null, hunter: null, bite: g.bite, guard: guard?.last || null, saw: saw ? { id: saw.id, wolf: saw.wolf } : null, heal: false, poison: null, dead: [], shot: null });
     this.startWitch();
   }
   witch() { return this.alive().find((p) => p.role === "witch"); }
@@ -221,6 +223,7 @@ class WolfEngine extends Table {
     if (data?.heal === true && p.heal && hurt) { Object.assign(p, { heal: false }); p.st.save++; log.heal = true; }
     const t = typeof data?.poison === "string" ? this.find(data.poison) : null;
     if (t?.isAlive && t !== p && p.poison) { p.poison = false; log.poison = t.id; }
+    if (log.heal || log.poison) log.witch = p.id;
     this.morning();
     return true;
   }
@@ -264,7 +267,7 @@ class WolfEngine extends Table {
     if (id !== null && !t?.isAlive) return false;
     const by = g.hunt;
     g.hunt = null;
-    if (t) { this.die(t); g.log[g.log.length - 1].shot = t.id; }
+    if (t) { this.die(t); Object.assign(g.log[g.log.length - 1], { shot: t.id, hunter: by }); }
     this.note(t ? `Thợ Săn ${this.find(by)?.name} bắn chết ${t.name}.` : `Thợ Săn ${this.find(by)?.name} không bắn ai.`);
     this.announce({ kind: "shot", dead: t ? [t.id] : [], by }, WT.shot, g.then);
     return true;
@@ -274,7 +277,7 @@ class WolfEngine extends Table {
   startDay() {
     const g = this.g;
     g.players.forEach((p) => { p.ready = false; });
-    Object.assign(g, { phase: "DISCUSSION", votes: {}, candidates: null, reso: null, news: null });
+    Object.assign(g, { phase: "DISCUSSION", votes: {}, candidates: null, reso: null, news: null, tries: [] });
     this.setTimer(g.settings.minutes * 60);
   }
   dayCheck() { if (this.alive().filter((p) => p.ready).length >= this.need()) this.startVoting(); }
@@ -294,6 +297,7 @@ class WolfEngine extends Table {
     });
     const rows = Object.entries(by).map(([id, voters]) => ({ id, voters })).sort((a, b) => b.voters.length - a.voters.length);
     const most = rows[0]?.voters.length || 0;
+    noteTry(g, rows, skip);
     const top = rows.filter((r) => r.voters.length === most);
     // Số phiếu "không treo ai" bằng hoặc hơn người đứng đầu thì tha cả làng.
     const spare = skip.length > 0 && skip.length >= most;
@@ -310,9 +314,10 @@ class WolfEngine extends Table {
       this.die(out);
       if (isWolf(out)) top[0].voters.forEach((v) => { const p = this.find(v); if (!isWolf(p)) p.hits++; });
     }
-    g.log.push({ day: g.round, hang: out?.id || null, shot: null });
     this.note(out ? `Ngày ${g.round}: cả làng treo cổ ${out.name}.` : `Ngày ${g.round}: không ai bị treo cổ.`);
-    Object.assign(g, { phase: "RESOLUTION", then: "night", reso: { outId: out?.id || null, why: out ? "voted" : spare ? "skip" : rows.length ? "tie" : "blank", rows, skip } });
+    const why = out ? "voted" : spare ? "skip" : rows.length ? "tie" : "blank";
+    g.log.push({ day: g.round, hang: out?.id || null, why, tries: g.tries, hunter: null, shot: null });
+    Object.assign(g, { phase: "RESOLUTION", then: "night", reso: { outId: out?.id || null, why, rows, skip } });
     this.setTimer(WT.resolve);
   }
 
@@ -327,7 +332,7 @@ class WolfEngine extends Table {
     const g = this.g;
     // Thắng: Dân Làng +2, Sói +3. Thắng mà còn sống +1. Mỗi lần góp phiếu treo đúng Sói +1, cho phe Dân Làng.
     this.reward((p) => ROLES[p.role].side === winner && !p.left, (p, won) => (won ? (winner === "wolf" ? 3 : 2) + (p.isAlive ? 1 : 0) : 0) + p.hits);
-    g.end = { winner, how, log: g.log, titles: wolfTitles(g.players) };
+    g.end = { winner, how, ...tellAll(g), titles: wolfTitles(g.players) };
     Object.assign(g, { phase: "END_GAME", hunt: null });
     this.setTimer(0);
   }
@@ -336,6 +341,7 @@ class WolfEngine extends Table {
   kill(p) {
     const g = this.g;
     Object.assign(p, { isAlive: false, revealed: !!g.settings.reveal, left: true });
+    noteGone(g, p.id, g.phase === "NIGHT" || g.phase === "WITCH" || g.phase === "ROLE_REVEAL");
     this.note(`${p.name} đã rời ván.`);
     delete g.votes[p.id];
     Object.keys(g.acts).forEach((k) => { if (k === p.id || (g.acts[k] === p.id && isWolf(this.find(k)))) delete g.acts[k]; });

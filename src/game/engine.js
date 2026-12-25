@@ -16,6 +16,7 @@
 import { hasBad, censor } from "./filter.js";
 import { DEFAULTS, MAX_WAVES, MINUTES, MIN_PLAYERS, T, VOTE_SECONDS, WHITE, maxCheats, norm, pairProblem, rnd, shuffle, uid, withClown, withWhite } from "./config.js";
 import { Table, text, titler } from "./table.js";
+import { freshLog, noteGone, noteTry, tellAll } from "./nhat-ky.js";
 
 /** Tăng số này khi đổi cấu trúc dữ liệu của ván. Phòng đang mở theo cấu trúc cũ sẽ về phòng chờ, giữ người và điểm. */
 const SCHEMA = 1;
@@ -40,7 +41,7 @@ class GameEngine extends Table {
   get kind() { return "spy"; }
   static SCHEMA = SCHEMA;
   static DEFAULTS = DEFAULTS;
-  blank(code) { return { ...super.blank(code), clues: [], wave: 0, waveIn: 0, order: [], turn: 0, topic: "", pair: null, guessed: [], asker: null, keyUntil: 0 }; }
+  blank(code) { return { ...super.blank(code), clues: [], wave: 0, waveIn: 0, order: [], turn: 0, topic: "", pair: null, guessed: [], asker: null, keyUntil: 0, ...freshLog() }; }
   fit() { this.capCheats(); }
   /** Gói công khai cho cả phòng: tuyệt đối không có vai trò người còn sống, từ khóa hay ai bầu cho ai khi đang bỏ phiếu (chỉ có tổng số phiếu). */
   view() {
@@ -137,7 +138,7 @@ class GameEngine extends Table {
     });
     Object.assign(g, {
       gid: g.gid + 1, wave: 0, clues: [], chat: [], ghost: [], ghostNo: 0, emotes: [],
-      pair, topic: pair.topic, round: 0, votes: {}, candidates: null, reso: null, end: null, guessed: [], asker: null, order: [], turn: 0,
+      pair, topic: pair.topic, round: 0, votes: {}, candidates: null, reso: null, end: null, guessed: [], asker: null, order: [], turn: 0, ...freshLog(),
       phase: "ROLE_REVEAL",
     });
     this.setTimer(T.reveal);
@@ -147,7 +148,7 @@ class GameEngine extends Table {
 
   startDiscussion() {
     const g = this.g;
-    Object.assign(g, { phase: "DISCUSSION", round: g.round + 1, wave: g.wave + 1, waveIn: 1, order: shuffle(this.alive().map((p) => p.id)), turn: 0, votes: {}, candidates: null, reso: null });
+    Object.assign(g, { phase: "DISCUSSION", round: g.round + 1, wave: g.wave + 1, waveIn: 1, order: shuffle(this.alive().map((p) => p.id)), turn: 0, votes: {}, candidates: null, reso: null, tries: [] });
     // Mũ Trắng không phải mở màn ván, vì khi đó chưa có gợi ý nào để dựa vào.
     if (g.round === 1 && g.order.length > 1 && this.find(g.order[0]).role === "white") {
       const k = 1 + rnd(g.order.length - 1);
@@ -186,6 +187,7 @@ class GameEngine extends Table {
     });
     const rows = Object.entries(by).map(([id, voters]) => ({ id, voters })).sort((a, b) => b.voters.length - a.voters.length);
     const top = rows.filter((r) => r.voters.length === rows[0].voters.length);
+    noteTry(g, rows);
     if (top.length > 1 && !g.candidates) {
       this.startVoting(top.map((r) => r.id));
       return;
@@ -204,7 +206,9 @@ class GameEngine extends Table {
       out.revealed = true;
       if (out.role === "cheat" || out.role === "white") top[0].voters.forEach((v) => { const p = this.find(v); if (p.role === "honest") p.hits++; });
     }
-    Object.assign(g, { phase: "RESOLUTION", reso: { outId: out?.id || null, why: out ? "voted" : rows.length ? "tie" : "blank", rows } });
+    const why = out ? "voted" : rows.length ? "tie" : "blank";
+    g.log = [...(g.log || []), { day: g.round, hang: out?.id || null, why, tries: g.tries }];
+    Object.assign(g, { phase: "RESOLUTION", reso: { outId: out?.id || null, why, rows } });
     this.setTimer(T.resolve);
   }
 
@@ -262,17 +266,18 @@ class GameEngine extends Table {
       // Thắng: Trung Thực +2, Gian Lận +3 (lật kèo +2), Mũ Trắng và Kẻ Hề +3. Sống sót khi thắng +1. Mỗi lần góp phiếu loại đúng Kẻ Gian Lận hoặc Mũ Trắng +1.
       (p, won) => (won ? (p.role === "honest" || (p.role === "cheat" && how === "comeback") ? 2 : 3) : 0) + (won && p.isAlive ? 1 : 0) + p.hits,
     );
-    g.end = { winner, how, honest: g.pair.civilianWord, cheat: g.pair.impostorWord, guesses: g.guessed, titles: awardTitles(g.players) };
+    g.end = { winner, how, honest: g.pair.civilianWord, cheat: g.pair.impostorWord, guesses: g.guessed, ...tellAll(g), titles: awardTitles(g.players) };
     g.phase = "END_GAME";
     this.setTimer(0);
   }
-  reset() { return { pair: null, topic: "", guessed: [] }; }
+  reset() { return { pair: null, topic: "", guessed: [], ...freshLog() }; }
 
   /** Loại người rời trận hoặc mất kết nối quá lâu mà không làm treo lượt. */
   kill(p) {
     const g = this.g;
     p.isAlive = false;
     p.revealed = true;
+    noteGone(g, p.id, false);
     if (g.phase === "RESOLUTION" || g.phase === "COMEBACK") return;
     delete g.votes[p.id];
     if (g.candidates) g.candidates = g.candidates.filter((id) => id !== p.id);

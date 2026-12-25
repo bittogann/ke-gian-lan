@@ -7,7 +7,8 @@ import { hasBad } from "../game/filter.js";
 import { newCode } from "../game/config.js";
 import { BUILD } from "./build.js";
 import { ready } from "./bang.js";
-import { count, log, logError, openRooms } from "./data.js";
+import { count, log, logError, openRooms, weekOf } from "./data.js";
+import { dropUser, friendRoutes, tidyFriends } from "./friends.js";
 
 export { Room } from "./room.js";
 
@@ -38,7 +39,7 @@ const bannedText = (t) => (t >= FOREVER ? "Tài khoản này đã bị khóa." :
 /** Đếm một lần thử. Vượt mức thì chặn tới khi hết hạn. */
 async function limit(db, key, max, ms) {
   const n = await count(db, key, ms);
-  if (n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng" }[key[0]]).run();
+  if (n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng", k: "xin kết bạn", m: "mời bạn" }[key[0]]).run();
   if (n > max) throw new Bad(429, "Thử quá nhiều lần. Hãy đợi ít phút rồi làm lại.");
 }
 
@@ -142,6 +143,7 @@ const routes = {
       db.prepare("DELETE FROM sessions WHERE uid = ?").bind(me.id),
       db.prepare("DELETE FROM reports WHERE uid = ?").bind(me.id),
       db.prepare("UPDATE flags SET photo = '' WHERE uid = ?").bind(me.id),
+      ...dropUser(db, me.id),
       db.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
       log(db, "delete", me.user),
     ]);
@@ -149,6 +151,7 @@ const routes = {
   },
   async "GET /api/top"({ db, me, url }) {
     const by = url.searchParams.get("by") === "games" ? "games" : "points";
+    if (url.searchParams.get("in") === "week") return say(200, await weekTop(db, me, by));
     const { results } = await db.prepare(`SELECT id, name, avatar, points, games, wins FROM users WHERE games > 0 ORDER BY ${by} DESC, wins DESC LIMIT 50`).all();
     let place = 0;
     if (me?.games) place = 1 + (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM users WHERE ${by} > ? LIMIT 999)`).bind(me[by]).first()).n;
@@ -229,7 +232,7 @@ const routes = {
     const [result, jobs] = {
       photo: () => ["Xóa ảnh", [set("photo = ''")]],
       name: () => ["Đổi tên", [set("name = ?", `Người chơi ${1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000)}`)]],
-      points: () => ["Xóa điểm", [set("points = 0, games = 0, wins = 0")]],
+      points: () => ["Xóa điểm", [set("points = 0, games = 0, wins = 0"), db.prepare("DELETE FROM weeks WHERE uid = ?").bind(t.id)]],
       ban: () => [days ? `Khóa ${days} ngày` : "Khóa vĩnh viễn", [set("banned = ?", days ? now + days * DAY : FOREVER), db.prepare("DELETE FROM sessions WHERE uid = ?").bind(t.id)]],
       unban: () => ["Mở khóa", [set("banned = 0")]],
     }[action]?.() || [];
@@ -240,6 +243,16 @@ const routes = {
     return say(200, { result });
   },
 };
+/** Bảng của tuần này, bắt đầu lại từ 0 mỗi thứ Hai, kèm người đứng đầu tuần trước. */
+async function weekTop(db, me, by) {
+  const week = weekOf(Date.now());
+  const board = (w, n) => db.prepare(`SELECT u.id, u.name, u.avatar, u.points AS total, w.points, w.games, w.wins FROM weeks w JOIN users u ON u.id = w.uid
+    WHERE w.week = ? ORDER BY w.${by} DESC, w.wins DESC LIMIT ${n}`).bind(w);
+  const [rows, last, own] = await db.batch([board(week, 50), board(week - 1, 1), db.prepare("SELECT points, games, wins FROM weeks WHERE week = ? AND uid = ?").bind(week, me?.id || "")]);
+  const mine = own.results[0];
+  const place = mine ? 1 + (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM weeks WHERE week = ? AND ${by} > ? LIMIT 999)`).bind(week, mine[by]).first()).n : 0;
+  return { rows: rows.results, last: last.results[0] || null, me: me ? { ...profile(me), photo: "", place, week: mine || { points: 0, games: 0, wins: 0 } } : null };
+}
 const REASONS = { chat: "Lời lẽ xúc phạm", photo: "Ảnh không phù hợp", name: "Tên không phù hợp", cheat: "Phá ván hoặc gian lận", other: "Lý do khác" };
 /** Mỗi ngày dọn một lần phiên hết hạn, kết quả cũ và bộ đếm, nhân lúc có người mở phòng. */
 async function tidy(db) {
@@ -252,6 +265,8 @@ async function tidy(db) {
     db.prepare("DELETE FROM tries WHERE until < ?").bind(now),
     db.prepare("DELETE FROM rooms WHERE at < ?").bind(now - DAY),
     db.prepare("DELETE FROM logs WHERE at < ?").bind(now - 90 * DAY),
+    db.prepare("DELETE FROM weeks WHERE week < ?").bind(weekOf(now) - 8),
+    ...tidyFriends(db, now),
     db.prepare("DELETE FROM flags WHERE done = 1 AND closed_at < ?").bind(now - 180 * DAY),
   ]);
 }
@@ -263,6 +278,8 @@ const roomOf = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code), { locati
 /** Địa chỉ mạng chỉ dùng để đếm lượt, và chỉ ở dạng băm. */
 const maskIp = async (req) => (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
 const need = (me) => { if (!me) throw new Bad(401, "Bạn cần đăng nhập lại."); return me; };
+
+Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }));
 
 export default {
   async fetch(req, env, ctx) {

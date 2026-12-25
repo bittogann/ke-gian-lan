@@ -25,6 +25,9 @@ import {
 } from "./chung.jsx";
 import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
 import { WolfScene } from "./vai.jsx";
+import { Voice } from "./giong.js";
+import { Replay, ReplayButton } from "./xem-lai.jsx";
+import { FriendsSheet, InviteBar, useFriends } from "./BanBe.jsx";
 import { Confetti } from "./chuyen-dong.jsx";
 
 /** Hai game của app. Thêm game thì thêm vào đây và vào ../game/games.js. */
@@ -57,6 +60,7 @@ function SettingsSheet({ onAdmin, onProfile, playing, prefs, setPref, onRules, o
           <span className="w-9 text-right font-bold tabular-nums">{prefs.vol}</span>
         </label>
         <Switch id="music" label="Nhạc nền" note="Mở đầu, trong ván và lúc bỏ phiếu" on={prefs.music} onChange={(music) => setPref({ music })} />
+        <Switch id="voice" label="Giọng quản trò" note="Đọc khi trời tối trong Ma Sói. Ngồi chung một chỗ thì chỉ cần một máy bật." on={prefs.voice} onChange={(voice) => setPref({ voice })} />
         <Switch id="buzz" label="Rung khi tới lượt" note={canBuzz ? "" : "Máy hoặc trình duyệt này không hỗ trợ rung"} on={prefs.buzz} onChange={(v) => { setPref({ buzz: v }); buzz(60); }} />
         <div className="min-h-[48px] flex items-center justify-between gap-3">
           <span className="font-semibold">Cỡ chữ</span>
@@ -481,7 +485,7 @@ const SpySetup = {
   },
 };
 
-function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onLeave }) {
+function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFriends, onLeave }) {
   const [copied, setCopied] = useState("");
   const n = view.players.length;
   const live = view.players.filter((p) => p.connected).length;
@@ -522,6 +526,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onLeav
           <span className="flex-1"><span className="block text-[13px] font-semibold text-[#CFE4FC]">{copied || "Mã phòng, chạm để mời"}</span><span className="comic text-[34px] tracking-[.18em]" data-testid="code">{view.code}</span></span>
           {link ? <Share2 /> : <Copy />}
         </button>
+        <Btn kind="ghost" className="shrink-0 mx-1" onClick={onFriends}><UserPlus size={20} />Mời bạn bè</Btn>
         <div className="shrink-0 flex items-center justify-between gap-3 px-1 -mb-2" data-testid="game">
           <span className="comic text-[30px] leading-tight">{gameName(view)}</span>
           {isHost && <button type="button" onClick={() => setSwap(true)} className="min-h-[44px] font-bold text-[#F59E0B]">Đổi game</button>}
@@ -792,6 +797,7 @@ function Comeback({ view, me, ctl }) {
 
 function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) {
   const { winner, how, honest, cheat, guesses } = view.end;
+  const [back, setBack] = useState(false);
   const hat = view.players.find((p) => p.role === "white");
   const reason = winner === "clown" ? "Lừa được cả bàn bầu loại mình." : winner === "white"
     ? { outnumber: "Không có từ khóa mà vẫn trụ tới cuối ván.", comeback: "Bị loại nhưng đoán trúng từ khóa." }[how]
@@ -821,9 +827,11 @@ function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) 
       {guesses.length > 0 && <p className="text-center text-[14px] text-slate-300 mt-2 shrink-0">Đã đoán: {guesses.map((g) => `${view.players.find((p) => p.id === g.id)?.name || "Đã rời"} "${g.text}"`).join(", ")}</p>}
       {tierUp && <TierUp name={tierUp} />}
       <TitleList view={view} me={me} titles={view.end.titles} names={TITLES} />
+      <ReplayButton view={view} onOpen={() => setBack(true)} />
       <h3 className="font-bold mt-4 mb-2 shrink-0">Bảng xếp hạng <span className="font-medium text-slate-300">sau {view.games} ván</span></h3>
       <Ranking view={view} me={me} />
     </Screen>
+    {back && <Replay view={view} onClose={() => setBack(false)} />}
   </>);
 }
 
@@ -971,21 +979,24 @@ function Admin({ onClose }) {
 /** Bảng xếp hạng chung, lấy từ máy chủ. */
 function Hall({ onAccount, onClose }) {
   const [by, setBy] = useState("points");
+  const [span, setSpan] = useState("week"); // week: từ thứ Hai tuần này | all: mọi lúc
   const [top, setTop] = useState(null); // bảng chung từ máy chủ
   const [fail, setFail] = useState("");
   useEffect(() => {
     let live = true;
     setFail("");
-    Cloud.call("GET", `/top?by=${by}`).then((t) => { if (live) setTop({ ...t, by }); }, (e) => { if (live) setFail(e.message); });
+    Cloud.call("GET", `/top?by=${by}${span === "week" ? "&in=week" : ""}`).then((t) => { if (live) setTop({ ...t, by, span }); }, (e) => { if (live) setFail(e.message); });
     return () => { live = false; };
-  }, [by]);
+  }, [by, span]);
   const me = myPid();
   const self = readProfile();
   const user = accountMode() === "user";
   const mine = (top?.me || own.get("stats", null)) || { games: 0, wins: 0, points: 0 };
   const tier = tierOf(mine.points);
   const next = TIERS[tier + 1];
-  const rows = (top?.by === by ? top.rows : []).slice().sort((a, b) => b[by] - a[by] || b.wins - a.wins || b.points - a.points);
+  const loaded = top?.by === by && top.span === span;
+  const week = span === "week";
+  const rows = (loaded ? top.rows : []).slice().sort((a, b) => b[by] - a[by] || b.wins - a.wins || b.points - a.points);
   const place = (x) => 1 + rows.filter((y) => y[by] > x[by]).length;
   return (
     <Sheet title="Xếp hạng" onClose={onClose}>
@@ -997,6 +1008,7 @@ function Hall({ onAccount, onClose }) {
             <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden my-1.5"><div className="h-full bg-[#F59E0B]" style={{ width: `${next ? ((mine.points - TIERS[tier][1]) / (next[1] - TIERS[tier][1])) * 100 : 100}%` }} /></div>
             <p className="text-[14px] text-slate-300">{next ? `Còn ${next[1] - mine.points} điểm lên ${next[0]}` : "Bậc cao nhất"}</p>
             <p className="text-[14px] text-slate-300">Đã chơi {mine.games} ván, thắng {mine.wins}</p>
+            {loaded && week && <p className="text-[14px] font-bold text-[#F59E0B]" data-testid="myweek">Tuần này {top.me?.week.points || 0} điểm{top.me?.place ? `, hạng ${top.me.place}` : ""}</p>}
           </div>
         </div>
       ) : (
@@ -1006,20 +1018,22 @@ function Hall({ onAccount, onClose }) {
         </div>
       )}
         <>
-          <div className="mt-4 mb-2"><Segment label="Xếp theo" value={by} options={[["points", "Điểm cao nhất"], ["games", "Chơi nhiều nhất"]]} onChange={setBy} /></div>
+          <div className="mt-4"><Segment label="Khoảng thời gian" value={span} options={[["week", "Tuần này"], ["all", "Mọi lúc"]]} onChange={setSpan} /></div>
+          <div className="my-2"><Segment label="Xếp theo" value={by} options={[["points", "Điểm cao nhất"], ["games", "Chơi nhiều nhất"]]} onChange={setBy} /></div>
           {rows.length ? (
             <ol className="space-y-1.5" data-testid="hall">
               {rows.slice(0, 50).map((x) => (
                 <li key={x.id} className={`${GLASS} pl-2 pr-3 py-1 flex items-center gap-2 ${x.id === me ? "!border-[#F59E0B]" : ""}`}>
                   <span className="w-7 text-center font-extrabold">{place(x) === 1 ? <Trophy size={18} className="text-[#F59E0B] mx-auto" aria-label="Hạng nhất" /> : place(x)}</span>
                   <Face i={x.id === me ? self.photo || self.avatar : x.avatar} className="w-10 h-10 shrink-0" />
-                  <span className="flex-1 min-w-0 leading-tight"><b className="block truncate text-[15px]">{x.id === me ? self.name || x.name : x.name}{x.id === me ? " (bạn)" : ""}</b><span className="block text-[13px] text-slate-300">{TIERS[tierOf(x.points)][0]}</span></span>
+                  <span className="flex-1 min-w-0 leading-tight"><b className="block truncate text-[15px]">{x.id === me ? self.name || x.name : x.name}{x.id === me ? " (bạn)" : ""}</b><span className="block text-[13px] text-slate-300">{TIERS[tierOf(week ? x.total : x.points)][0]}</span></span>
                   <b className="tabular-nums whitespace-nowrap">{by === "points" ? `${x.points} điểm` : `${x.games} ván`}</b>
                 </li>
               ))}
             </ol>
-          ) : <p className="py-5 text-center text-slate-300" role="status">{fail || (top?.by !== by ? "Đang tải…" : "Chưa có ván nào.")}</p>}
-          <p className="mt-3 text-[13px] text-slate-400">{`50 người đứng đầu trong mọi người chơi.${top?.me?.place > 50 ? ` Bạn đang hạng ${top.me.place}.` : ""} Ván được tính khi có từ 2 tài khoản cùng chơi.`}</p>
+          ) : <p className="py-5 text-center text-slate-300" role="status">{fail || (!loaded ? "Đang tải…" : week ? "Tuần này chưa ai có điểm. Chơi một ván là lên đầu bảng!" : "Chưa có ván nào.")}</p>}
+          {loaded && week && top.last && <p className="mt-3 flex items-center justify-center gap-2 font-semibold text-slate-200"><Trophy size={18} className="text-[#F59E0B] shrink-0" /><span className="min-w-0 truncate">Đứng đầu tuần trước: {top.last.name}, {by === "points" ? `${top.last.points} điểm` : `${top.last.games} ván`}</span></p>}
+          <p className="mt-3 text-[13px] text-slate-400">{week ? "Bảng tuần bắt đầu lại từ 0 vào 0 giờ thứ Hai. " : ""}{`50 người đứng đầu trong mọi người chơi.${loaded && top.me?.place > 50 ? ` Bạn đang hạng ${top.me.place}.` : ""} Ván được tính khi có từ 2 tài khoản cùng chơi.`}</p>
         </>
     </Sheet>
   );
@@ -1105,7 +1119,7 @@ export default function KeGianLan() {
   const [offline, setOffline] = useState(false);
   const [prefs, setPrefs] = useState({ ...PREFS });
   const [settings, setSettings] = useState(false);
-  const setPref = (patch) => { Object.assign(PREFS, patch); setPrefs({ ...PREFS }); local.set("prefs", PREFS); Music.sync(); };
+  const setPref = (patch) => { Object.assign(PREFS, patch); setPrefs({ ...PREFS }); local.set("prefs", PREFS); Music.sync(); Voice.sync(); };
   const [rules, setRules] = useState(false);
   const [dev, setDev] = useState(false);
   const [picked, setPicked] = useState(""); // mã phòng chọn ở màn Tìm phòng
@@ -1126,12 +1140,13 @@ export default function KeGianLan() {
   /* Người bị ẩn: chỉ ẩn trên máy này, tới khi đóng trang. */
   const [muted, setMuted] = useState(() => session.get("muted", []));
   const hidden = useRef(muted);
+  const blocked = useRef([]); // tài khoản đã chặn: ẩn ở mọi phòng
   const raw = useRef(null);
   const [report, setReport] = useState(null);
   const [admin, setAdmin] = useState(false);
   const receive = (v) => {
     raw.current = v;
-    const off = v.players.filter((p) => hidden.current.includes(muteKey(p))).map((p) => p.id);
+    const off = v.players.filter((p) => hidden.current.includes(muteKey(p)) || blocked.current.includes(p.pid)).map((p) => p.id);
     setView({
       ...v, at: Date.now(),
       players: v.players.map((p) => ({ ...p, avatar: off.includes(p.id) ? parseInt(p.avatar, 10) : p.avatar })),
@@ -1150,6 +1165,27 @@ export default function KeGianLan() {
     if (raw.current) receive(raw.current);
   };
   const people = { muted, mute, report: setReport, crown: null };
+  const flash = (text) => { setToast(text); setTimeout(() => setToast((t) => (t === text ? "" : t)), 4000); };
+
+  /* Bạn bè */
+  const [pals, setPals] = useState(false);
+  const running = screen === "room" && view?.phase !== "LOBBY" && view?.phase !== "END_GAME";
+  const friends = useFriends({ user: CLOUD && acct === "user" ? Accounts.who() : "", quiet: running, onInvite: () => { Sound.turn(); buzz([80, 50, 80]); } });
+  const blockKey = friends.list.blocked.map((x) => x.id).join();
+  useEffect(() => { blocked.current = blockKey ? blockKey.split(",") : []; if (raw.current) receive(raw.current); }, [blockKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (CLOUD) {
+    people.tie = friends.tie;
+    people.befriend = (p) => { if (acct !== "user") { setPals(true); return; } friends.ask({ id: p.pid }).then((r) => flash(r.state === "friend" ? `Bạn và ${r.name} đã là bạn` : `Đã gửi lời mời tới ${r.name}`), (e) => flash(e.message)); };
+    people.block = acct === "user" ? (p, on) => friends.act(p.pid, on ? "block" : "unblock").then(() => flash(on ? `Đã chặn ${p.name}` : `Đã bỏ chặn ${p.name}`), (e) => flash(e.message)) : null;
+  }
+  const invite = running || (intro && screen === "home") || joining ? null : friends.invites.find((x) => x.code !== view?.code);
+  const takeInvite = (x) => {
+    friends.done(x.id);
+    setPals(false); setHall(false); setError("");
+    if (link.current) closeRoom();
+    setPicked(x.code); setScreen("join");
+    joinRoom(readProfile(), x.code);
+  };
 
   /** Mở một chức năng cần máy chủ. Trang mở ở nơi không có máy chủ thì chỉ xem được giao diện. */
   const online = (open) => { setError(""); if (!CLOUD) setNeedWeb(true); else if (typeof open === "string") setScreen(open); else open(); };
@@ -1325,8 +1361,9 @@ export default function KeGianLan() {
   const phaseKey = `${phase}|${view?.round}|${view?.candidates ? 1 : 0}|${view?.asker || view?.news?.kind || ""}`;
   useEffect(() => {
     if (!phase) return;
-    if (phase === "ROLE_REVEAL") Sound.radar();
-    else if (phase === "NIGHT") { Sound.howl(); buzz([80, 60, 80]); }
+    if (phase !== "NIGHT") Voice.stop();
+    if (phase === "ROLE_REVEAL") { Sound.radar(); if (view.game === "wolf") Voice.load("night"); }
+    else if (phase === "NIGHT") { Sound.howl(PREFS.voice); Voice.say("night", view); buzz([80, 60, 80]); }
     else if (phase === "DAWN") { if (view.news.kind !== "shot") Sound.dawn(); else if (view.news.dead.length) { Sound.shot(); buzz([0, 450, 120]); } }
     else if (phase === "HUNT") Sound.alarm();
     else if (phase === "VOTING") { Sound.alarm(); buzz([120, 60, 120]); }
@@ -1338,6 +1375,7 @@ export default function KeGianLan() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phaseKey]);
+  useEffect(() => () => Voice.stop(), []);
   useEffect(() => {
     if (!speaker) return;
     if (speaker === me) { Sound.turn(); buzz([80, 50, 80]); } else Sound.radar();
@@ -1354,7 +1392,7 @@ export default function KeGianLan() {
   else if (["create", "join"].includes(screen) && !acct) body = <AccountGate onBack={() => setScreen(screen === "create" ? "pick" : "home")} onCreate={() => setEditing("register")} onLogin={() => setEditing("login")} onGuest={() => { local.set("acct", "guest"); setAcct("guest"); }} />;
   else if (["create", "join"].includes(screen)) body = <OnlineSetup game={game} mode={acct} onAccount={openAccount} key={screen} create={screen !== "join"} code0={picked || linkCode} onBack={() => { if (joining) closeRoom(); setError(""); setScreen(screen === "join" && picked ? "find" : screen === "create" ? "pick" : "home"); setPicked(""); }} onCreate={createRoom} onJoin={joinRoom} error={error} clearError={() => setError("")} joining={joining} />;
   else if (!view) body = null;
-  else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} />;
+  else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} onFriends={() => online(() => setPals(true))} />;
   else if (view.game === "wolf") body = <WolfGame {...common} secret={secret} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (phase === "ROLE_REVEAL") body = <RoleReveal {...common} />;
   else if (phase === "DISCUSSION") body = <Discussion {...common} />;
@@ -1376,8 +1414,17 @@ export default function KeGianLan() {
       {intro && screen === "home" && <Intro step={intro} zoom={prefs.big ? 1.14 : 1} onStart={runIntro} onEnd={() => setIntro(null)} />}
       {screen === "home" && <div className="i-gear absolute right-2 z-20" style={{ top: "max(8px,env(safe-area-inset-top))" }}><Gear /></div>}
       {screen === "home" && (
-        <button type="button" onClick={() => { Sound.unlock(); Sound.tap(); online(() => setHall(true)); }} className="i-gear absolute left-3 z-20 min-h-[44px] inline-flex items-center gap-1.5 text-[14px] font-bold text-slate-200" style={{ top: "max(8px,env(safe-area-inset-top))" }}><Trophy size={20} className="text-[#F59E0B]" /><span className="max-[340px]:sr-only">Xếp hạng</span></button>
+        <div className="i-gear absolute left-3 z-20 flex gap-4" style={{ top: "max(8px,env(safe-area-inset-top))" }}>
+          {[["Xếp hạng", Trophy, () => setHall(true)], ["Bạn bè", Users, () => setPals(true)]].map(([label, Icon, open]) => (
+            <button key={label} type="button" onClick={() => { Sound.unlock(); Sound.tap(); online(open); }} className="min-h-[44px] inline-flex items-center gap-1.5 text-[14px] font-bold text-slate-200 whitespace-nowrap">
+              <Icon size={20} className="text-[#F59E0B]" /><span className="max-[340px]:sr-only">{label}</span>
+              {Icon === Users && friends.asks > 0 && <span className="min-w-[20px] h-5 px-1 rounded-full bg-[#EF4444] text-white text-[12px] leading-5 text-center" data-testid="asks" aria-label={`${friends.asks} lời mời kết bạn`}>{friends.asks}</span>}
+            </button>
+          ))}
+        </div>
       )}
+      {invite && <InviteBar x={invite} game={gameName({ game: invite.game })} leaving={screen === "room"} onTake={() => takeInvite(invite)} onSkip={() => friends.done(invite.id)} />}
+      {pals && <FriendsSheet friends={friends} user={acct === "user" ? Accounts.who() : ""} room={screen === "room" && phase === "LOBBY" ? view : null} onAccount={() => { setPals(false); openAccount(); }} onClose={() => setPals(false)} />}
       {hall && <Hall onAccount={() => { setHall(false); openAccount(); }} onClose={() => setHall(false)} />}
       {view?.busy && (
         <div className="absolute inset-0 z-30 bg-[#090D16]/90 grid place-items-center text-center p-6" role="status">

@@ -84,6 +84,12 @@ Máy chủ dùng Workers AI của Cloudflare nên chủ phòng không cần key.
 
 Chạy `npm run dev` trên máy tính cần `npx wrangler login` trước để gọi được AI này.
 
+## Bạn bè và bảng tuần
+
+Bạn bè nằm ở `src/online/friends.js` và `src/ui/BanBe.jsx`. Trang game hỏi thăm máy chủ mỗi 20 giây khi người có tài khoản đang ở màn hình chính hoặc phòng chờ (60 giây nếu chưa có bạn hoặc để máy yên 5 phút), không hỏi khi đang giữa ván hay đã tắt màn hình. Gần hết lượt miễn phí thì tăng `PULSE_MS` trong `BanBe.jsx`.
+
+Bảng tuần đổi lúc 0 giờ thứ Hai giờ Việt Nam, không cần hẹn giờ hay xóa gì: mỗi tuần là một số riêng trong bảng `weeks`. Điểm mọi lúc không bị đụng tới.
+
 ## Giới hạn gói miễn phí của Cloudflare (xem ngày 25/12/2026)
 
 100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.

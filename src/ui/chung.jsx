@@ -3,7 +3,7 @@
  * Màn hình của từng game: KeGianLan.jsx (khung ứng dụng và Gián Điệp), MaSoi.jsx (Ma Sói). Hình các vai: vai.jsx.
  */
 import React, { useId, useState, useEffect, useRef } from "react";
-import { Flag, AlertTriangle, ArrowLeft, Crown, Eye, EyeOff, Fingerprint, Loader2, Minus, Plus, Send, Settings, Trophy, X,
+import { Ban, Flag, AlertTriangle, ArrowLeft, Crown, Eye, EyeOff, Fingerprint, Loader2, Minus, Plus, Send, Settings, Trophy, UserPlus, X,
 } from "lucide-react";
 
 import { CLOWN, EMOTES, cleanName, EMOTE_GAP, WHITE, faceIndex, rnd, shuffle, tellsWord } from "../game/config.js";
@@ -179,7 +179,7 @@ const tierOf = (points) => TIERS.reduce((best, t, i) => (points >= t[1] ? i : be
 const MUSIC_SRC = (typeof window !== "undefined" && window.KGL_MUSIC) || "";
 const GAME_TRACKS = ["van-1", "van-2", "van-3", "van-4", "van-5"];
 const trackUrl = (key) => (key === "home" ? MUSIC_SRC : `nhac/${key}.mp3`);
-const PREFS = { vol: local.get("muted", false) ? 0 : 80, music: true, buzz: true, big: false, ...local.get("prefs", {}) };
+const PREFS = { vol: local.get("muted", false) ? 0 : 80, music: true, voice: true, buzz: true, big: false, ...local.get("prefs", {}) };
 /** Nhạc phát qua Web Audio để thanh âm lượng có tác dụng cả trên iPhone, và để lặp không bị hở tiếng. */
 const Music = {
   mode: "", // "home": mở đầu và phòng chờ, "game": trong ván, "vote": bỏ phiếu, "": im lặng
@@ -244,7 +244,9 @@ const Music = {
     const keep = ["home", this.node?.key, ...(inGame ? ["bo-phieu", ...this.queue.slice(0, 2)] : [])];
     Object.keys(this.bufs).forEach((k) => { if (!keep.includes(k)) delete this.bufs[k]; });
   },
-  level() { return Math.max(0.0001, (PREFS.vol / 100) * 0.55); },
+  low: false, // đang có giọng đọc thì nhạc nhỏ lại
+  duck(low) { this.low = low; if (this.node) this.node.gain.gain.setTargetAtTime(this.level(), Sound.ctx.currentTime, low ? 0.08 : 0.4); },
+  level() { return Math.max(0.0001, (PREFS.vol / 100) * (this.low ? 0.16 : 0.55)); },
   sync() {
     const ctx = Sound.ctx;
     if (!ctx) return;
@@ -343,7 +345,8 @@ const Sound = {
   alarm() { for (let i = 0; i < 3; i++) { this.tone(740, i * 0.36, 0.17, "sawtooth", 0.1); this.tone(520, i * 0.36 + 0.18, 0.17, "sawtooth", 0.1); } },
   stamp() { this.tone(150, 0, 0.28, "square", 0.3, 45); },
   win() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * 0.12, 0.24, "triangle", 0.2)); },
-  howl() { this.tone(210, 0, 0.7, "sine", 0.16, 470); this.tone(470, 0.65, 0.9, "sine", 0.14, 330); this.tone(330, 1.5, 0.6, "sine", 0.07, 200); },
+  /** soft: đang có giọng quản trò, hú khẽ phía sau. */
+  howl(soft) { const k = soft ? 0.3 : 1; this.tone(210, 0, 0.7, "sine", 0.16 * k, 470); this.tone(470, 0.65, 0.9, "sine", 0.14 * k, 330); this.tone(330, 1.5, 0.6, "sine", 0.07 * k, 200); },
   dawn() { [392, 494, 587, 784].forEach((f, i) => this.tone(f, i * 0.16, 0.3, "triangle", 0.14)); },
   /** Nổ sau 0,45 giây, đúng lúc nòng súng trên hình lóe lửa. */
   shot() { this.tone(190, 0.45, 0.35, "sawtooth", 0.3, 40); this.tone(90, 0.47, 0.4, "square", 0.25, 30); },
@@ -598,16 +601,25 @@ const Screen = ({ top, children, foot, center }) => (
   </div>
 );
 
-/** Việc làm được với một người chơi khác: ẩn, báo cáo, trao quyền chủ phòng. */
+/** Việc làm được với một người chơi khác: kết bạn, chặn, ẩn, báo cáo, trao quyền chủ phòng. */
 const People = React.createContext(null);
 const muteKey = (p) => p.pid || p.id;
 function PlayerActions({ p, crown }) {
   const people = React.useContext(People);
+  const [sure, setSure] = useState(false);
   if (!people || !p) return null;
   const off = people.muted.includes(muteKey(p));
+  const tie = people.tie?.(p.pid); // "friend" | "sent" | "blocked" | ""
+  const block = () => { if (sure || tie === "blocked") { people.block(p, tie !== "blocked"); setSure(false); } else setSure(true); };
   return (
     <div className="mt-4 flex flex-col gap-2">
       {crown && people.crown && p.connected && !p.host && <Btn onClick={() => people.crown(p.id)}><Crown size={20} />Trao quyền chủ phòng</Btn>}
+      {people.tie && (p.pid ? (
+        <div className="flex gap-2">
+          {tie !== "blocked" && <Btn kind="blue" disabled={!!tie} className="flex-1 !px-2 whitespace-nowrap" onClick={() => people.befriend(p)}>{!tie && <UserPlus size={18} />}{tie === "friend" ? "Đã là bạn" : tie === "sent" ? "Đang chờ trả lời" : "Kết bạn"}</Btn>}
+          {people.block && <Btn kind={sure ? "red" : "ghost"} className="flex-1 !px-2 whitespace-nowrap" onClick={block}><Ban size={18} />{tie === "blocked" ? "Bỏ chặn" : sure ? "Bấm lại để chặn" : "Chặn"}</Btn>}
+        </div>
+      ) : <p className="text-center text-[14px] text-slate-300">Người này chơi khách nên chưa kết bạn được.</p>)}
       <div className="flex gap-2">
         <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" onClick={() => people.mute(p)}>{off ? <Eye size={18} /> : <EyeOff size={18} />}{off ? "Hiện lại" : "Ẩn chat và ảnh"}</Btn>
         <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" onClick={() => people.report(p)}><Flag size={18} />Báo cáo</Btn>

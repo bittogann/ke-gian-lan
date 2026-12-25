@@ -50,6 +50,7 @@ try {
   await cheat.locator("#guess").waitFor({ timeout: 40000 });
   await cheat.fill("#guess", "sai rồi"); await tap(cheat, "Chốt đáp án");
   await Promise.all(all.map((p) => p.getByTestId("winner").waitFor())); ok(1, "hết ván trên mọi máy");
+  { const p = all[0]; await tap(p, "Xem lại ván"); const told = await p.getByTestId("replay-page").textContent(); ok(told.includes("Vòng 1") && /Loại|Không loại ai/.test(told) && told.includes("phiếu"), "xem lại ván Gián Điệp: vòng nào ai bầu ai"); await nap(400); await p.screenshot({ path: `${process.env.KGL_ANH || "/tmp"}/gd-xem-lai.png` }); await p.getByRole("button", { name: "Quay lại" }).last().click(); await p.getByTestId("replay").waitFor({ state: "detached" }); }
   await h.screenshot({ path: "/tmp/kgl-het.png" }); ok(!/bot/i.test(await h.locator("body").innerText()), "màn hết ván không còn chữ bot");
   ok(audio.some((f) => f.startsWith("van-")) && audio.includes("bo-phieu.mp3"), "nhạc trong ván và lúc bỏ phiếu được tải");
   // Ván hai có cả người vào muộn; chủ phòng rời giữa ván

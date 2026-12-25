@@ -8,6 +8,7 @@ import { MINUTES, VOTE_SECONDS } from "../game/config.js";
 import { Alert, Btn, Chat, FIELD, Face, GLASS, Grid, PhaseBar, Ranking, RoleTag, Screen, SecretCard, Sound, Stepper, Switch, TierUp, TitleList, TopBar, buzz } from "./chung.jsx";
 import { Nightfall, RoleArt, Sky } from "./vai.jsx";
 import { Claws, Confetti, Soul } from "./chuyen-dong.jsx";
+import { Replay, ReplayButton } from "./xem-lai.jsx";
 
 const nameOf = (view, id) => view.players.find((p) => p.id === id)?.name || "Người đã rời";
 const deckText = (deck) => Object.entries(deck).map(([k, n]) => (n > 1 || k === "wolf" || k === "villager" ? `${n} ${ROLES[k].name}` : ROLES[k].name)).join(", ");
@@ -326,28 +327,9 @@ function Hunt({ view, me, ctl }) {
   </>);
 }
 
-/** Nhật ký ván: mỗi đêm mỗi ngày có gì, chỉ công bố khi hết ván. */
-function Diary({ view }) {
-  const n = (id) => <b>{nameOf(view, id)}</b>;
-  const line = (x) => (x.night ? [
-    x.bite && <>Sói cắn {n(x.bite)}</>, x.guard && <>Bảo Vệ che {n(x.guard)}</>, x.saw && <>Tiên Tri soi {n(x.saw.id)}: {x.saw.wolf ? "Sói" : "không phải Sói"}</>,
-    x.heal && <>Phù Thủy cứu {n(x.bite)}</>, x.poison && <>Phù Thủy đầu độc {n(x.poison)}</>, x.shot && <>Thợ Săn bắn {n(x.shot)}</>,
-    x.dead.length ? <>Chết: {x.dead.map((id, i) => <React.Fragment key={id}>{i > 0 && ", "}{n(id)}</React.Fragment>)}</> : "Không ai chết",
-  ] : [x.hang ? <>Treo cổ {n(x.hang)}</> : "Không treo ai", x.shot && <>Thợ Săn bắn {n(x.shot)}</>]).filter(Boolean);
-  return (
-    <ol className="space-y-2" data-testid="diary">
-      {view.end.log.map((x) => (
-        <li key={`${x.night ? "d" : "n"}${x.night || x.day}`} className="flex gap-3 text-[14px] leading-snug">
-          <b className={`w-14 shrink-0 ${x.night ? "text-[#8FC1F5]" : "text-[#F2C230]"}`}>{x.night ? `Đêm ${x.night}` : `Ngày ${x.day}`}</b>
-          <span className="flex-1">{line(x).map((t, i) => <span key={i} className="block">{t}</span>)}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function WolfEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
   const { winner, titles } = view.end;
+  const [back, setBack] = useState(false);
   const wolf = winner === "wolf";
   return (<>
     <Sky when={wolf ? "night" : "day"} />
@@ -367,14 +349,15 @@ function WolfEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
       </div>
       {tierUp && <TierUp name={tierUp} />}
       <TitleList view={view} me={me} titles={titles} names={WOLF_TITLES} />
-      <h3 className="font-bold mt-4 mb-2 shrink-0">Chuyện đã xảy ra</h3>
-      <Diary view={view} />
+      <ReplayButton view={view} onOpen={() => setBack(true)} />
       <h3 className="font-bold mt-4 mb-2 shrink-0">Bảng xếp hạng <span className="font-medium text-slate-300">sau {view.games} ván</span></h3>
       <Ranking view={view} me={me} />
     </Screen>
+    {back && <Replay view={view} onClose={() => setBack(false)} />}
   </>);
 }
 
+const DUSK_MS = 3500; // vừa đủ cho câu mở đêm của quản trò; đổi thì đổi cả .dusk trong chuyen-dong.jsx
 /** Bật cảnh trời tối khi vừa chuyển sang đêm. Tải lại trang giữa đêm thì không chiếu lại. Trả về hàm tắt cảnh. */
 function useNightfall(view) {
   const [on, setOn] = useState(false);
@@ -384,7 +367,7 @@ function useNightfall(view) {
     last.current = view.phase;
     if (!fell || window.matchMedia?.("(prefers-reduced-motion:reduce)").matches) { setOn(false); return undefined; }
     setOn(true);
-    const t = setTimeout(() => setOn(false), 2000);
+    const t = setTimeout(() => setOn(false), DUSK_MS);
     return () => clearTimeout(t);
   }, [view.phase, view.round]);
   return on ? () => setOn(false) : null;

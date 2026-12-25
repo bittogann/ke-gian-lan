@@ -23,6 +23,9 @@ try {
   await tap(h, "Đổi game"); await h.getByTestId("game-wolf").click(); await a.getByTestId("game").getByText("Ma Sói").waitFor();
   ok((await state(a)).v.settings.nightSec === 60, "đổi lại Ma Sói: cài đặt còn nguyên");
 
+  // Nghe lén loa của từng máy: ghi lại mọi tiếng phát từ tệp. Máy Em tắt giọng quản trò.
+  const em = all.find((p) => p.n === "Em"); await em.getByRole("button", { name: "Cài đặt" }).first().click(); await em.getByRole("switch", { name: /Giọng quản trò/ }).click(); await em.getByRole("button", { name: "Đóng" }).click();
+  for (const p of all) await p.evaluate(() => { window.__loa = []; const go = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function start(at = 0, ...x) { window.__loa.push({ dai: this.buffer.duration, luc: Date.now() + (at - this.context.currentTime) * 1000 }); return go.call(this, at, ...x); }; });
   await tap(h, "Bắt đầu"); await Promise.all(all.map((p) => p.getByRole("button", { name: "ghi nhớ" }).waitFor()));
   const role = {}; for (const p of all) { const { me, v } = await state(p); p.role = me.role; p.id = v.players.find((x) => x.name === p.n).id; (role[me.role] = role[me.role] || []).push(p); }
   ok(role.wolf?.length === 2 && ["seer", "guard", "witch", "hunter", "villager"].every((k) => role[k]?.length === 1), "7 người: 2 Sói và đủ mỗi vai một người");
@@ -34,7 +37,9 @@ try {
   await Promise.all(all.map((p) => tap(p, "ghi nhớ"))); await until(async () => (await phase(h)) === "NIGHT"); ok(1, "mọi người ghi nhớ xong thì tới đêm");
   const dusk = await Promise.all(all.map(async (p) => { const x = p.getByTestId("nightfall"); await x.waitFor(); const html = await x.evaluate((e) => e.outerHTML); if (p === w1) { await x.click({ timeout: 1500 }); ok(!(await x.count()), "chạm một cái là tắt cảnh trời tối"); ok(!(await state(p)).me.pick && !(await p.locator("[data-testid=pick][aria-checked=true]").count()), "chạm tắt cảnh không bấm nhầm nút phía dưới"); } return html; }));
   ok(new Set(dusk).size === 1, "cảnh trời tối giống hệt nhau trên mọi máy, bất kể vai gì");
-  await until(async () => !(await h.getByTestId("nightfall").count()), 4000);
+  await until(async () => !(await h.getByTestId("nightfall").count()), 5000);
+  const loa = await Promise.all(all.map(async (p) => [p.n, (await p.evaluate(() => window.__loa)).filter((x) => x.dai > 2.5 && x.dai < 3.5)])); const doc = loa.filter(([n]) => n !== "Em").map(([, x]) => x); const luc = doc.flat().map((x) => x.luc);
+  ok(doc.every((x) => x.length === 1), "mọi máy đọc câu mở đêm đúng một lần"); ok(!loa.find(([n]) => n === "Em")[1].length, "máy tắt giọng quản trò thì im"); const lech = Math.round(Math.max(...luc) - Math.min(...luc)); ok(lech < 400, `các máy đọc lệch nhau ${lech} ms`);
 
   /* Đêm 1: Sói cắn Dân Làng, Tiên Tri soi Sói */
   await w1.fill("#say-PACK", "BIMAT_SOI"); await w1.getByRole("button", { name: "Gửi tin nhắn" }).click(); await w2.getByText("BIMAT_SOI").waitFor(); ok(1, "bầy Sói nhắn riêng được");
@@ -65,7 +70,13 @@ try {
   await hunter.getByText("Bắn ai theo?").waitFor({ timeout: 14000 }); await snap(guard, "cho-tho-san"); await choose(hunter, w2.id); await snap(hunter, "tho-san"); await tap(hunter, /^Bắn/);
   await guard.getByText("Bắn trúng!").waitFor(); await nap(300); await snap(guard, "phat-sung");
   await Promise.all(all.map((p) => p.getByTestId("winner").getByText("Phe Dân Làng thắng").waitFor())); ok(1, "Sói cuối cùng chết thì phe Dân Làng thắng, mọi máy đều thấy");
-  await nap(500); await snap(h, "het"); await h.getByTestId("diary").scrollIntoViewIfNeeded(); await snap(h, "het-nhat-ky");
+  await nap(500); await snap(h, "het"); 
+  /* Xem lại ván: chỉ mở được khi hết ván, đủ từng đêm từng ngày */
+  await tap(h, "Xem lại ván"); const page = h.getByTestId("replay-page"); await nap(400); await snap(h, "xem-dem"); let told = await page.textContent();
+  ok(told.includes("Đêm 1") && [w1.n, w2.n, seer.n, guard.n, villager.n].every((n) => told.includes(n)) && told.includes("Là Sói"), "xem lại đêm 1: đủ Sói, Tiên Tri, Bảo Vệ và người chết");
+  await tap(h, "Tiếp"); await nap(400); await snap(h, "xem-ngay"); told = await page.textContent(); ok(told.includes("Ngày 1") && told.includes(`Treo cổ ${w1.n}`) && told.includes("Không treo ai"), "xem lại ngày 1: treo ai, ai bầu ai");
+  await tap(h, "Tiếp"); await nap(400); await snap(h, "xem-dem-2"); told = await page.textContent(); ok(told.includes("bắn") && told.includes(hunter.n), "xem lại đêm 2: có phát súng của Thợ Săn"); await h.setViewportSize({ width: 320, height: 568 }); ok(await wide(h), "xem lại ở màn 320 px không tràn ngang"); await snap(h, "xem-nho"); await h.setViewportSize({ width: 390, height: 844 }); await tap(h, "Xong"); ok(!(await h.getByTestId("replay").count()), "đóng xem lại về màn tổng kết");
+
 
   /* Soi lại mọi gói tin từng tới từng máy */
   for (const p of all) {
@@ -76,6 +87,7 @@ try {
         const { v, me } = JSON.parse(raw);
         if (["LOBBY", "END_GAME"].includes(v.phase) || v.game !== "wolf") continue;
         v.players.forEach((x) => { if (x.isAlive && x.role) out.push(`vai của ${x.name}`); });
+        if (v.end || raw.includes('"acts"') || raw.includes('"tries"')) out.push("nhật ký ván");
         if (mine !== "wolf" && (me.mates || me.pack || raw.includes("BIMAT_SOI"))) out.push("chuyện bầy Sói");
         if (mine !== "seer" && me.seen) out.push("kết quả soi");
         if (mine !== "witch" && "bite" in me) out.push("người bị cắn");

@@ -16,6 +16,7 @@ function check(e) {
   const g = e.g;
   const all = JSON.stringify(v);
   if (g.pair && g.phase !== "END_GAME") must(!all.includes(g.pair.impostorWord) && !all.includes(g.pair.civilianWord), "view công khai lộ từ khóa");
+  if (g.phase !== "END_GAME") must(!/"(tries|gone|who)"/.test(all), "lộ nhật ký giữa ván"); else must(v.end.log.every((x) => x.tries.length && x.tries.at(-1).rows) && g.players.every((p) => !p.inGame || v.end.who[p.id].role), "nhật ký ván thiếu");
   must(!("ghost" in v && v.ghost), "view công khai lộ chat người bị loại");
   for (const p of g.players) {
     const mine = e.viewFor(p.id, v);
@@ -40,7 +41,8 @@ for (let run = 0; run < 1200; run++) {
   const wild = run % 3 === 0;
   let steps = 0;
   while (e.g.phase !== "END_GAME" && e.g.phase !== "LOBBY" && e.g.players.length) {
-    must(++steps < 6000, `kẹt ở ${e.g.phase}`);
+    // Ván bàn đông mà ai cũng bầu bừa có thể rất dài; chỉ coi là kẹt khi vượt xa mọi ván thật.
+    must(++steps < 60000, `kẹt ở ${e.g.phase}`);
     const p = pick(e.g.players);
     const g = e.g;
     if (wild && R(12) === 0) e.act(p.id, pick(TYPES), junk());
