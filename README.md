@@ -1,0 +1,72 @@
+# Kẻ Gian Lận
+
+Game tiệc tùng online tiếng Việt. Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
+
+## Cấu trúc: đổi tính năng thì sửa ở đâu
+
+| Thư mục | Là gì | Khi thêm tính năng |
+|---|---|---|
+| `src/ui/` | Màn hình, âm thanh, hình vẽ | Sửa thoải mái |
+| `src/game/` | Luật chơi, AI tạo từ, bộ lọc lời xấu | Sửa thoải mái |
+| `src/online/` | Nền online: kết nối, phòng, tài khoản, xếp hạng, quản trị | Bình thường không phải đụng tới |
+| `migrations/` | Các bảng dữ liệu | Chỉ thêm tệp mới, không sửa tệp cũ. Máy chủ tự chạy tệp mới |
+| `nhac/` | Nhạc | Thay hoặc thêm tệp mp3 |
+
+Thêm một thao tác mới cho người chơi chỉ cần hai chỗ: xử lý trong `act()` của `src/game/engine.js`, và gọi `ctl.act("TEN_THAO_TAC", dữ_liệu)` ở giao diện. Nền online chuyển đi mà không cần biết đó là gì.
+
+Ba quy tắc giữ cho việc cập nhật an toàn:
+
+1. Đổi cấu trúc dữ liệu của ván (bỏ hoặc đổi nghĩa một trường) thì tăng `SCHEMA` trong `src/game/engine.js`. Phòng đang mở sẽ về phòng chờ, giữ người, điểm và cài đặt. Chỉ thêm trường mới có giá trị mặc định thì không cần.
+2. Cần thêm bảng hoặc cột thì tạo tệp mới trong `migrations/`, chỉ thêm, không xóa hay đổi tên cái đang dùng.
+3. Từ khóa và vai trò chỉ được đưa vào `secret()` hoặc `viewFor()`, không bao giờ vào `view()`.
+
+## Tải lên GitHub bằng tay
+
+1. Giải nén tệp zip, mở thư mục `ke-gian-lan` vừa giải nén.
+2. Mở https://github.com/bittogann/ke-gian-lan/upload bằng Chrome hoặc Edge. Nếu không vào được thì mở kho, bấm **Add file**, **Upload files**. Kho còn trống thì bấm **uploading an existing file**.
+3. Bấm Ctrl+A để chọn hết những gì **bên trong** thư mục, kéo cả vào trang. Đợi hiện đủ các tệp. Mọi thứ phải lên cùng một lần, và `package.json` phải nằm ngay ngoài cùng của kho.
+4. Chọn **Commit directly to the main branch** rồi bấm **Commit changes**.
+
+## Nối với Cloudflare lần đầu
+
+1. **Tạo cơ sở dữ liệu.** Trong [Cloudflare](https://dash.cloudflare.com) mở **D1 SQL database**, bấm **Create Database**, đặt tên `ke-gian-lan`, vị trí Asia-Pacific, bấm **Create**. Chép lại **Database ID**.
+2. **Nối kho code.** Mở **Workers & Pages**, bấm **Create application**, chọn **GitHub**, cho phép truy cập kho `ke-gian-lan` rồi chọn nó.
+   - Tên: `ke-gian-lan` (phải đúng y như vậy)
+   - Build command: `npm run build`
+   - Deploy command: `npx wrangler deploy`
+   - Biến lúc build (Build variables): tên `D1_ID`, giá trị là Database ID ở bước 1
+   - Tắt build cho các nhánh khác `main` nếu có lựa chọn đó
+   - Bấm **Save and Deploy**
+
+   Không thấy chỗ điền biến thì cứ bấm deploy. Lần đầu sẽ báo thiếu mã; khi đó vào **Settings**, mục **Build**, thêm biến `D1_ID` rồi bấm build lại.
+3. **Đặt mật khẩu quản trị.** Mở Worker `ke-gian-lan`, vào **Settings**, mục **Variables and Secrets**, bấm **Add**, chọn loại **Secret**, tên `ADMIN_PASSWORD`, giá trị là mật khẩu mới từ 8 ký tự, bấm **Deploy**.
+4. Mở game, đăng nhập `bittogan` bằng mật khẩu đó. Lần đăng nhập đầu tiên tạo tài khoản quản trị.
+
+## Mỗi lần cập nhật
+
+Tải lên GitHub y như lần đầu: kéo hết nội dung thư mục mới vào, GitHub tự thay tệp trùng tên. Không cần xóa gì trước, và không phải làm gì trên Cloudflare. Cloudflare tự đóng gói, thử luật chơi, thử dựng các bảng rồi mới đưa lên. Hỏng bước nào thì bản đang chạy vẫn giữ nguyên.
+
+- Tài khoản, điểm và báo cáo nằm riêng trong cơ sở dữ liệu, cập nhật code không động tới.
+- Có bảng mới thì máy chủ tự thêm ở lần chạy đầu tiên.
+- Phòng đang chơi được giữ, chậm nhất khoảng 5 phút thì chuyển sang bản mới. Trang đang mở tự tải lại và về đúng chỗ ngồi.
+
+## Khi có sự cố
+
+- **Bản mới bị lỗi:** mở Worker, mục **Deployments**, chọn bản trước rồi quay lại bản đó. Chỉ lùi code, dữ liệu giữ nguyên.
+- **Dữ liệu bị hỏng:** Cloudflare tự lưu lịch sử cơ sở dữ liệu, gói miễn phí lùi được về bất kỳ phút nào trong 7 ngày gần nhất: `npx wrangler d1 time-travel restore ke-gian-lan --timestamp=2026-12-25T06:00:00Z`. Lệnh này ghi đè dữ liệu hiện tại. Đừng xóa cơ sở dữ liệu, vì xóa thì lịch sử cũng mất.
+- **Muốn giữ bản sao lâu hơn:** `npx wrangler login` rồi `npm run backup`. Tệp tải về có thông tin tài khoản, giữ kín, không đưa lên GitHub.
+- **Quên mật khẩu quản trị:** đổi `ADMIN_PASSWORD` thành giá trị mới rồi đăng nhập bằng giá trị đó.
+- **Kiểm tra bản đang chạy:** `npm run check -- https://dia-chi-cua-game`
+
+## Chạy trên máy tính
+
+Cần Node.js 22 trở lên.
+
+    npm install
+    npm run dev        # mở http://localhost:8787
+    npx playwright-core install chromium   # một lần, để chạy bài thử bằng trình duyệt
+    npm test           # khoảng 4 phút; máy Mac/Windows đặt biến CHROMIUM nếu trình duyệt nằm chỗ khác
+
+## Giới hạn gói miễn phí của Cloudflare (xem ngày 25/12/2026)
+
+100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.

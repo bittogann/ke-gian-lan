@@ -1,0 +1,21 @@
+/** Chạy mọi bài thử với một máy chủ thử riêng. npm test */
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { serve } from "./may.mjs";
+
+const ADMIN = "mat-khau-chi-de-thu";
+const data = mkdtempSync(join(tmpdir(), "kgl-test-"));
+const srv = await serve(process.cwd(), 8790, data, ["--var", `ADMIN_PASSWORD:${ADMIN}`]);
+const run = (f) => new Promise((done) => {
+  let out = "";
+  const p = spawn(process.execPath, [`tests/${f}.mjs`], { env: { ...process.env, KGL_URL: srv.url, KGL_ADMIN: ADMIN } });
+  p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { out += d; });
+  p.on("exit", (c) => { console.log(`\n${c ? "✗" : "✓"} ${f}\n${c ? out : out.trim().split("\n").at(-1)}`); done(c); });
+});
+const codes = [...await Promise.all(["luat", "phong", "tai-khoan"].map(run)), ...await Promise.all(["choi", "tai-khoan-man-hinh"].map(run)), await run("cap-nhat")];
+await srv.stop(); rmSync(data, { recursive: true, force: true });
+const n = codes.filter(Boolean).length;
+console.log(n ? `\n${n} bài hỏng` : "\nTất cả đều đạt");
+process.exit(n ? 1 : 0);

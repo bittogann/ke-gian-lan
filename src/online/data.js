@@ -1,0 +1,32 @@
+/* NỀN ONLINE: các lệnh cơ sở dữ liệu mà phòng chơi cần. */
+
+const GAME_GAP = 60e3; // không ai chơi xong hai ván trong một phút
+const LIST_KEEP = 12 * 60e3; // tin treo quá lâu không làm mới là phòng đã mất
+
+/** Nhật ký chỉ ghi việc cần cho quản trị: không ghi nội dung chat, mật khẩu hay địa chỉ mạng. */
+const log = (db, kind, who, target = "", detail = "") => db.prepare("INSERT INTO logs (at, kind, who, target, detail) VALUES (?, ?, ?, ?, ?)").bind(Date.now(), kind, who, target, detail);
+const logError = (db, where, e) => log(db, "error", "", where, String(e?.message || e).slice(0, 200)).run().catch(() => {});
+
+const profileOf = (db, id) => db.prepare("SELECT id, name, avatar, photo FROM users WHERE id = ? AND banned < ?").bind(id, Date.now()).first();
+
+const list = (db, code, info) => db.prepare("INSERT INTO rooms (code, info, at) VALUES (?1, ?2, ?3) ON CONFLICT (code) DO UPDATE SET info = ?2, at = ?3").bind(code, info, Date.now()).run();
+const forget = (db, code) => db.prepare("DELETE FROM rooms WHERE code = ?").bind(code).run();
+async function openRooms(db) {
+  const { results } = await db.prepare("SELECT code, info FROM rooms WHERE at > ? ORDER BY at DESC LIMIT 60").bind(Date.now() - LIST_KEEP).all();
+  return results.map((x) => ({ code: x.code, ...JSON.parse(x.info) }));
+}
+
+/** Cộng điểm một ván: rows là [[mã tài khoản, điểm, thắng]]. Gọi lại nhiều lần vẫn chỉ cộng một lần. Trả về điểm mới của từng người. */
+async function award(db, game, rows) {
+  const now = Date.now();
+  await db.batch([
+    ...rows.map(([uid, gain, won]) => db.prepare("INSERT INTO reports (game, uid, hash, gain, won, at) VALUES (?, ?, '', ?, ?, ?) ON CONFLICT DO NOTHING").bind(game, uid, gain, won, now)),
+    db.prepare(`UPDATE users SET points = points + r.gain, wins = wins + r.won, games = games + 1, last_game = ?2
+      FROM (SELECT uid, gain, won FROM reports WHERE game = ?1 AND done = 0) AS r WHERE users.id = r.uid AND users.last_game < ?2 - ${GAME_GAP}`).bind(game, now),
+    db.prepare("UPDATE reports SET done = 1 WHERE game = ?").bind(game),
+  ]);
+  const { results } = await db.prepare(`SELECT id, points, games, wins FROM users WHERE id IN (${rows.map(() => "?").join()})`).bind(...rows.map((r) => r[0])).all();
+  return Object.fromEntries(results.map(({ id, ...s }) => [id, s]));
+}
+
+export { award, forget, list, log, logError, openRooms, profileOf };
