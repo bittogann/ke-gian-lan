@@ -7,6 +7,7 @@ import { Flag, AlertTriangle, ArrowLeft, Crown, Eye, EyeOff, Fingerprint, Loader
 } from "lucide-react";
 
 import { CLOWN, EMOTES, cleanName, EMOTE_GAP, WHITE, faceIndex, rnd, shuffle, tellsWord } from "../game/config.js";
+import { MOTION } from "./chuyen-dong.jsx";
 import { ROLES } from "../game/wolf-config.js";
 import { FriendlyError } from "../game/ai.js";
 
@@ -344,7 +345,8 @@ const Sound = {
   win() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * 0.12, 0.24, "triangle", 0.2)); },
   howl() { this.tone(210, 0, 0.7, "sine", 0.16, 470); this.tone(470, 0.65, 0.9, "sine", 0.14, 330); this.tone(330, 1.5, 0.6, "sine", 0.07, 200); },
   dawn() { [392, 494, 587, 784].forEach((f, i) => this.tone(f, i * 0.16, 0.3, "triangle", 0.14)); },
-  shot() { this.tone(190, 0, 0.35, "sawtooth", 0.3, 40); this.tone(90, 0.02, 0.4, "square", 0.25, 30); },
+  /** Nổ sau 0,45 giây, đúng lúc nòng súng trên hình lóe lửa. */
+  shot() { this.tone(190, 0.45, 0.35, "sawtooth", 0.3, 40); this.tone(90, 0.47, 0.4, "square", 0.25, 30); },
   lose() { [440, 370, 311, 220].forEach((f, i) => this.tone(f, i * 0.16, 0.28, "sawtooth", 0.08)); },
 };
 const buzz = (p) => { if (!PREFS.buzz) return; try { navigator.vibrate?.(p); } catch { /* máy không rung được */ } };
@@ -413,9 +415,9 @@ function Bust({ a, dead, wink, body = true }) {
           <path d="M33 45 L43 54 M43 45 L33 54 M51 44 L61 53 M61 44 L51 53" fill="none" strokeWidth="3.4" />
         ) : (
           <g>
-            <circle cx="38" cy="50" r="7" fill="#fff" strokeWidth="2.2" /><circle cx="38.6" cy="50.4" r="3.6" fill="#0B0B0F" stroke="none" /><circle cx="37.4" cy="49" r="1.3" fill="#fff" stroke="none" />
+            <g className="eye"><circle cx="38" cy="50" r="7" fill="#fff" strokeWidth="2.2" /><g className="pupil"><circle cx="38.6" cy="50.4" r="3.6" fill="#0B0B0F" stroke="none" /><circle cx="37.4" cy="49" r="1.3" fill="#fff" stroke="none" /></g></g>
             {wink ? <path d="M49 50 Q56 45 63 50" fill="none" strokeWidth="3" /> : (
-              <g><circle cx="56" cy="49" r="7" fill="#fff" strokeWidth="2.2" /><circle cx="56.6" cy="49.4" r="3.6" fill="#0B0B0F" stroke="none" /><circle cx="55.4" cy="48" r="1.3" fill="#fff" stroke="none" /></g>
+              <g className="eye"><circle cx="56" cy="49" r="7" fill="#fff" strokeWidth="2.2" /><g className="pupil"><circle cx="56.6" cy="49.4" r="3.6" fill="#0B0B0F" stroke="none" /><circle cx="55.4" cy="48" r="1.3" fill="#fff" stroke="none" /></g></g>
             )}
           </g>
         )}
@@ -549,7 +551,7 @@ const CSS = `
 .kgl .intro.run .i-shake{animation:ishake .3s 8.44s}@keyframes ishake{20%{transform:translate(-5px,3px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-3px,-2px)}80%{transform:translate(2px,2px)}}
 .kgl .intro.run .i-tag{animation:itag .4s 8.6s both}.kgl .intro.run footer{animation:iup .45s 8.85s both cubic-bezier(.3,1.4,.5,1)}.kgl .intro.run .i-gear{animation:iin .3s 9s both}
 @keyframes itag{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes iup{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:none}}@keyframes iin{from{opacity:0}to{opacity:1}}@keyframes iout{from{opacity:1}to{opacity:0}}
-@media (prefers-reduced-motion:reduce){.kgl .intro.run .i-shake,.kgl .intro.run .i-flash{animation:none}.kgl .emos .emo.emo{animation:none!important}.kgl *:not(.intro.run *){animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+${MOTION}@media (prefers-reduced-motion:reduce){.kgl .intro.run .i-shake,.kgl .intro.run .i-flash{animation:none}.kgl .emos .emo.emo{animation:none!important}.kgl *:not(.intro.run *){animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 `;
 
 const GLASS = "bg-slate-900/75 backdrop-blur-xl border border-white/10 rounded-2xl";
@@ -709,7 +711,7 @@ function SecretCard({ word, clown, back, name, avatar, className = "" }) {
   const white = word === WHITE;
   const isKey = (e) => e.key === " " || e.key === "Enter";
   return (
-    <div className={`p3d w-full max-w-[290px] mx-auto ${className}`}>
+    <div className={`p3d deal w-full max-w-[290px] mx-auto ${className}`}>
       <div
         role="button" tabIndex={0} aria-label={back ? "Nhấn giữ để xem vai của bạn" : "Nhấn giữ để xem từ khóa bí mật"} data-testid="secret"
         className={`hold flip relative w-full h-full cursor-pointer rounded-3xl ${open ? "on" : ""}`}

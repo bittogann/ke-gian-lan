@@ -25,6 +25,7 @@ import {
 } from "./chung.jsx";
 import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
 import { WolfScene } from "./vai.jsx";
+import { Confetti } from "./chuyen-dong.jsx";
 
 /** Hai game của app. Thêm game thì thêm vào đây và vào ../game/games.js. */
 const GAMES = {
@@ -227,7 +228,7 @@ function AccountGate({ onCreate, onLogin, onGuest, onBack }) {
       </>}
     >
       <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-5">
-        <Hero className="w-full flex-1 min-h-[120px] max-h-[340px]" />
+        <Hero className="live w-full flex-1 min-h-[120px] max-h-[340px]" />
       </div>
     </Screen>
   );
@@ -727,7 +728,7 @@ function Voting({ view, mine, word, ctl }) {
                     : said(p.id).length ? said(p.id).map((c) => <span key={c.wave} className={`block truncate text-[14px] leading-snug ${on ? "text-white" : "text-slate-300"}`}>{c.text || "Bỏ lượt"}</span>)
                       : <span className="block text-[14px] text-slate-400">Chưa gợi ý</span>}
                 </span>
-                <span data-testid="count" aria-label={`${p.votes} phiếu`} className={`shrink-0 min-w-[34px] h-[34px] px-1.5 rounded-full grid place-items-center text-lg font-extrabold tabular-nums ${p.votes ? "bg-white text-[#D61F1F]" : "bg-slate-800 text-slate-500"}`}>{p.votes}</span>
+                <span key={p.votes} data-testid="count" aria-label={`${p.votes} phiếu`} className={`pop shrink-0 min-w-[34px] h-[34px] px-1.5 rounded-full grid place-items-center text-lg font-extrabold tabular-nums ${p.votes ? "bg-white text-[#D61F1F]" : "bg-slate-800 text-slate-500"}`}>{p.votes}</span>
               </button>
             </div>
           );
@@ -795,7 +796,8 @@ function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) 
   const reason = winner === "clown" ? "Lừa được cả bàn bầu loại mình." : winner === "white"
     ? { outnumber: "Không có từ khóa mà vẫn trụ tới cuối ván.", comeback: "Bị loại nhưng đoán trúng từ khóa." }[how]
     : { outnumber: `Số Kẻ Gian Lận đã ngang bằng phe Trung Thực.${hat?.won ? ` ${WHITE} còn sống nên thắng chung.` : ""}`, comeback: "Bị lộ tẩy nhưng đoán trúng từ khóa.", caught: hat ? `Mọi Kẻ Gian Lận và ${WHITE} đã bị lật mặt.` : "Mọi Kẻ Gian Lận đã bị lật mặt." }[how];
-  return (
+  return (<>
+    <Confetti />
     <Screen
       top={<TopBar title="Tổng kết" onBack={onLeave} />}
       foot={isHost ? <>
@@ -822,7 +824,7 @@ function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) 
       <h3 className="font-bold mt-4 mb-2 shrink-0">Bảng xếp hạng <span className="font-medium text-slate-300">sau {view.games} ván</span></h3>
       <Ranking view={view} me={me} />
     </Screen>
-  );
+  </>);
 }
 
 /* ───────────────────────── Quản trị ─────────────────────────
@@ -1325,7 +1327,7 @@ export default function KeGianLan() {
     if (!phase) return;
     if (phase === "ROLE_REVEAL") Sound.radar();
     else if (phase === "NIGHT") { Sound.howl(); buzz([80, 60, 80]); }
-    else if (phase === "DAWN") { if (view.news.kind !== "shot") Sound.dawn(); else if (view.news.dead.length) { Sound.shot(); buzz(120); } }
+    else if (phase === "DAWN") { if (view.news.kind !== "shot") Sound.dawn(); else if (view.news.dead.length) { Sound.shot(); buzz([0, 450, 120]); } }
     else if (phase === "HUNT") Sound.alarm();
     else if (phase === "VOTING") { Sound.alarm(); buzz([120, 60, 120]); }
     else if (phase === "RESOLUTION") { if (view.reso.outId) setTimeout(() => { Sound.stamp(); buzz(90); }, 950); }

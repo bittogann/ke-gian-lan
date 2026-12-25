@@ -1,12 +1,13 @@
 /*
  * Màn hình Ma Sói. Chỉ đọc "view" công khai và "secret", gói riêng của mình do máy chủ gửi về. Luật ở ../game/wolf.js.
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Eye, FlaskConical, HeartPulse, Send, Siren, Sparkles } from "lucide-react";
 import { MIN_WOLF, NIGHT_SECONDS, ROLES, SIDE_NAME, SKIP, SPECIALS, WOLF_TITLES, hasRole, maxWolves } from "../game/wolf-config.js";
 import { MINUTES, VOTE_SECONDS } from "../game/config.js";
 import { Alert, Btn, Chat, FIELD, Face, GLASS, Grid, PhaseBar, Ranking, RoleTag, Screen, SecretCard, Sound, Stepper, Switch, TierUp, TitleList, TopBar, buzz } from "./chung.jsx";
-import { RoleArt, Sky } from "./vai.jsx";
+import { Nightfall, RoleArt, Sky } from "./vai.jsx";
+import { Claws, Confetti, Soul } from "./chuyen-dong.jsx";
 
 const nameOf = (view, id) => view.players.find((p) => p.id === id)?.name || "Người đã rời";
 const deckText = (deck) => Object.entries(deck).map(([k, n]) => (n > 1 || k === "wolf" || k === "villager" ? `${n} ${ROLES[k].name}` : ROLES[k].name)).join(", ");
@@ -19,7 +20,7 @@ function RoleBack({ view, secret }) {
   const wolf = r.side === "wolf";
   return (
     <div className="w-full h-full flex flex-col items-center justify-center text-center">
-      <RoleArt role={secret.role} className="w-full flex-1 min-h-0" />
+      <RoleArt role={secret.role} live className="artin w-full flex-1 min-h-0" />
       <p className={`comic text-[38px] leading-tight ${wolf ? "text-[#C81E1E]" : "text-[#0B4AA8]"}`} data-testid="role">{r.name}</p>
       <p className="font-semibold leading-snug">{r.job}</p>
       <p className="text-sm font-medium text-slate-700 mt-1">{secret.mates?.length ? <>Đồng bọn: <b data-testid="mates">{secret.mates.map((id) => nameOf(view, id)).join(", ")}</b></> : wolf ? "Bạn là Sói duy nhất." : r.tip}</p>
@@ -162,7 +163,7 @@ function WitchTurn({ view, me, mine, secret, ctl }) {
     return (<>
       <Sky when="night" />
       <Screen top={<PhaseBar view={view} title={`Đêm ${view.round}`} sub="Trời sắp sáng" />} center>
-        <div className="text-center"><RoleArt role="witch" className="w-60 h-60 mx-auto bob" /><p className="comic title text-[38px] mt-3">Phù Thủy pha thuốc</p><p className="text-slate-100 mt-2">Cả làng nằm im chờ trời sáng.</p></div>
+        <div className="text-center"><RoleArt role="witch" live className="w-60 h-60 mx-auto" /><p className="comic title text-[38px] mt-3">Phù Thủy pha thuốc</p><p className="text-slate-100 mt-2">Cả làng nằm im chờ trời sáng.</p></div>
       </Screen>
     </>);
   }
@@ -196,17 +197,18 @@ function News({ view, me }) {
   const shot = kind === "shot";
   const list = dead.map((id) => view.players.find((p) => p.id === id)).filter(Boolean);
   return (<>
-    <Sky when={shot && view.then === "night" ? "night" : "day"} />
+    <Sky when={shot && view.then === "night" ? "night" : "day"} rise={!shot} />
     <Screen top={<PhaseBar view={view} title={shot ? "Phát súng cuối" : `Sáng ngày ${view.round}`} sub={shot ? `${nameOf(view, by)} là Thợ Săn` : "Cả làng thức dậy"} />} center>
       <div className="text-center" data-testid="news">
-        {shot && <RoleArt role="hunter" className="w-44 h-44 mx-auto" />}
-        {!list.length && !shot && <RoleArt role="villager" className="w-52 h-52 mx-auto bob" />}
+        {shot && <RoleArt role="hunter" live mood={list.length ? "shoot" : ""} className="w-44 h-44 mx-auto" />}
+        {!list.length && !shot && <RoleArt role="villager" live mood="cheer" className="w-52 h-52 mx-auto" />}
         <p className="comic title text-[40px] mb-6 mt-2">{list.length ? (shot ? "Bắn trúng!" : "Đêm qua có người chết") : shot ? "Không bắn ai" : "Đêm qua yên bình"}</p>
         <div className="flex justify-center gap-5">
-          {list.map((p) => (
-            <div key={p.id} className="sticker rounded-3xl bg-[#DCEBFC] text-[#0B0B0F] p-3 w-36 rise">
-              <Face i={p.avatar} dead className="w-24 h-24 mx-auto" /><p className="comic text-2xl truncate">{p.id === me ? "Bạn" : p.name}</p>
-              {p.role ? <RoleTag role={p.role} /> : <p className="text-[13px] font-semibold text-slate-600">Vai được giữ kín</p>}
+          {list.map((p, i) => (
+            <div key={p.id} className="fall relative sticker rounded-3xl bg-[#DCEBFC] text-[#0B0B0F] p-3 w-36" style={{ "--d": `${(shot ? 0 : 0.5) + i * 0.35}s` }}>
+              <Soul className="absolute z-10 left-1/2 -ml-7 top-2 w-14" />
+              <div className="dying relative w-24 h-24 mx-auto"><Face i={p.avatar} className="was absolute inset-0" /><Face i={p.avatar} dead className="now absolute inset-0" /></div><p className="comic text-2xl truncate">{p.id === me ? "Bạn" : p.name}</p>
+              <div className="told">{p.role ? <RoleTag role={p.role} /> : <p className="text-[13px] font-semibold text-slate-600">Vai được giữ kín</p>}</div>
             </div>
           ))}
         </div>
@@ -242,7 +244,7 @@ function Day({ view, me, mine, secret, ctl }) {
   </>);
 }
 
-const Count = ({ n }) => <span data-testid="count" aria-label={`${n} phiếu`} className={`min-w-[28px] h-7 px-1 rounded-full border-2 border-[#0B0B0F] grid place-items-center text-[15px] font-extrabold tabular-nums ${n ? "bg-white text-[#D61F1F]" : "bg-slate-700 text-slate-300"}`}>{n}</span>;
+const Count = ({ n }) => <span key={n} data-testid="count" aria-label={`${n} phiếu`} className={`pop min-w-[28px] h-7 px-1 rounded-full border-2 border-[#0B0B0F] grid place-items-center text-[15px] font-extrabold tabular-nums ${n ? "bg-white text-[#D61F1F]" : "bg-slate-700 text-slate-300"}`}>{n}</span>;
 function Vote({ view, me, mine, secret, ctl }) {
   const [pick, setPick] = useState(null);
   const [sent, setSent] = useState(null);
@@ -281,11 +283,12 @@ function Verdict({ view }) {
     <Screen top={<PhaseBar view={view} title="Kết quả" sub={`Ngày ${view.round}`} />} center>
       {out ? (
         <div className="text-center">
-          <div className="relative w-52 mx-auto sticker rounded-3xl bg-[#DCEBFC] text-[#0B0B0F] p-3">
+          <div className="hangs relative w-52 mx-auto sticker rounded-3xl bg-[#DCEBFC] text-[#0B0B0F] p-3">
+            <svg viewBox="0 0 24 600" className="absolute left-1/2 -ml-3 bottom-full w-6 h-[600px]" aria-hidden="true"><path d="M12 0 V592" stroke="#0B0B0F" strokeWidth="13" /><path d="M12 0 V592" stroke="#D9A63F" strokeWidth="7.500" /><path d="M12 0 V592" stroke="#A8762A" strokeWidth="7.500" strokeDasharray="3 9" /><circle cx="12" cy="588" r="9" fill="#D9A63F" stroke="#0B0B0F" strokeWidth="3" /></svg>
             <Face i={out.avatar} dead className="w-32 h-32 mx-auto" /><div className="comic text-4xl truncate" data-testid="out">{out.name}</div>
             <div className="stamp absolute inset-x-[-14px] top-[34%] comic text-[42px] text-[#D61F1F] border-[6px] border-[#D61F1F] rounded-xl bg-[#DCEBFC]/85">Treo cổ</div>
           </div>
-          <div className="late mt-4 text-lg">{out.role ? <span className="flex items-center justify-center gap-2"><RoleArt role={out.role} className="w-24 h-24" /><span>Hóa ra là <RoleTag role={out.role} /></span></span> : "Vai được giữ kín tới cuối ván."}</div>
+          <div className="late mt-4 text-lg">{out.role ? <span className="flex items-center justify-center gap-2"><RoleArt role={out.role} live className="w-24 h-24" /><span>Hóa ra là <RoleTag role={out.role} /></span></span> : "Vai được giữ kín tới cuối ván."}</div>
         </div>
       ) : (
         <div className="text-center rise"><p className="comic title text-[42px]">Không ai bị treo</p><p className="text-slate-100 mt-2">{{ tie: "Bầu lại vẫn hòa phiếu.", skip: "Cả làng chọn không treo ai.", blank: "Không có phiếu nào." }[why]}</p></div>
@@ -308,7 +311,7 @@ function Hunt({ view, me, ctl }) {
     return (<>
       <Sky when="day" />
       <Screen top={<PhaseBar view={view} title="Thợ Săn ngắm bắn" sub={`${nameOf(view, view.hunter)} là Thợ Săn`} />} center>
-        <div className="text-center"><RoleArt role="hunter" className="w-64 h-64 mx-auto bob" /><p className="text-lg text-slate-100 mt-4"><b>{nameOf(view, view.hunter)}</b> đã chết, nhưng còn một viên đạn.</p></div>
+        <div className="text-center"><RoleArt role="hunter" live className="w-64 h-64 mx-auto" /><p className="text-lg text-slate-100 mt-4"><b>{nameOf(view, view.hunter)}</b> đã chết, nhưng còn một viên đạn.</p></div>
       </Screen>
     </>);
   }
@@ -348,6 +351,7 @@ function WolfEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
   const wolf = winner === "wolf";
   return (<>
     <Sky when={wolf ? "night" : "day"} />
+    {!wolf && <Confetti />}
     <Screen
       top={<TopBar title="Tổng kết" onBack={onLeave} />}
       foot={isHost ? <>
@@ -355,8 +359,9 @@ function WolfEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
         <div className="flex gap-3"><Btn kind="ghost" onClick={() => ctl.toLobby()}>Phòng chờ</Btn><Btn className="flex-1" onClick={() => ctl.act("START")}><Sparkles size={22} />Ván mới</Btn></div>
       </> : <Wait>Chờ chủ phòng mở ván mới…</Wait>}
     >
-      <div className={`sticker rounded-3xl mx-1 mt-1 px-4 pt-3 pb-4 shrink-0 text-center ${wolf ? "bg-[#EF4444] text-white" : "bg-[#10B981] text-[#0B0B0F]"}`}>
-        <RoleArt role={wolf ? "wolf" : "villager"} plain className="w-32 h-32 mx-auto" />
+      <div className={`${wolf ? "quake" : ""} relative sticker rounded-3xl mx-1 mt-1 px-4 pt-3 pb-4 shrink-0 text-center ${wolf ? "bg-[#EF4444] text-white" : "bg-[#10B981] text-[#0B0B0F]"}`}>
+        {wolf && <Claws />}
+        <RoleArt role={wolf ? "wolf" : "villager"} plain live mood={wolf ? "howl" : "cheer"} className="w-32 h-32 mx-auto" />
         <h2 className="comic text-[clamp(26px,8vw,36px)]" data-testid="winner">{SIDE_NAME[winner]} thắng!</h2>
         <p className="font-semibold">{wolf ? "Số Sói đã ngang bằng số dân làng còn lại." : "Con Sói cuối cùng đã chết."}</p>
       </div>
@@ -370,12 +375,31 @@ function WolfEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
   </>);
 }
 
+/** Bật cảnh trời tối khi vừa chuyển sang đêm. Tải lại trang giữa đêm thì không chiếu lại. Trả về hàm tắt cảnh. */
+function useNightfall(view) {
+  const [on, setOn] = useState(false);
+  const last = useRef(view.phase);
+  useLayoutEffect(() => {
+    const fell = view.phase === "NIGHT" && last.current !== "NIGHT";
+    last.current = view.phase;
+    if (!fell || window.matchMedia?.("(prefers-reduced-motion:reduce)").matches) { setOn(false); return undefined; }
+    setOn(true);
+    const t = setTimeout(() => setOn(false), 2000);
+    return () => clearTimeout(t);
+  }, [view.phase, view.round]);
+  return on ? () => setOn(false) : null;
+}
+
 /** Chọn màn hình theo chặng của ván. */
 export function WolfGame(props) {
   const { view, secret } = props;
   const Part = { ROLE_REVEAL: Reveal, NIGHT: Night, WITCH: WitchTurn, DAWN: News, DISCUSSION: Day, VOTING: Vote, RESOLUTION: Verdict, HUNT: Hunt, END_GAME: WolfEnd }[view.phase];
+  const night = useNightfall(view);
   if (!Part) return null;
-  return <Part key={`${view.gid}|${view.phase}|${view.round}|${secret.role || ""}`} {...props} />;
+  return (<>
+    <Part key={`${view.gid}|${view.phase}|${view.round}|${secret.role || ""}`} {...props} />
+    {night && <Nightfall key={view.round} round={view.round} onClose={night} />}
+  </>);
 }
 
 /* Phần của Ma Sói trong phòng chờ */
@@ -411,7 +435,7 @@ export const WolfRules = () => (
     <ul className="space-y-3">
       {Object.entries(ROLES).map(([k, r]) => (
         <li key={k} className="flex items-center gap-3">
-          <RoleArt role={k} className="w-20 h-20 shrink-0" />
+          <RoleArt role={k} live className="w-20 h-20 shrink-0" />
           <p className="text-[15px] leading-snug"><b className="comic block text-[22px]">{r.name}</b>{r.job}</p>
         </li>
       ))}

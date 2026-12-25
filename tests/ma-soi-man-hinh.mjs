@@ -27,16 +27,19 @@ try {
   const role = {}; for (const p of all) { const { me, v } = await state(p); p.role = me.role; p.id = v.players.find((x) => x.name === p.n).id; (role[me.role] = role[me.role] || []).push(p); }
   ok(role.wolf?.length === 2 && ["seer", "guard", "witch", "hunter", "villager"].every((k) => role[k]?.length === 1), "7 người: 2 Sói và đủ mỗi vai một người");
   const [w1, w2] = role.wolf; const seer = role.seer[0]; const guard = role.guard[0]; const witch = role.witch[0]; const hunter = role.hunter[0]; const villager = role.villager[0];
-  for (const [p, name] of [[w1, "the-soi"], [seer, "the-tien-tri"]]) {
+  await nap(700); for (const [p, name] of [[w1, "the-soi"], [seer, "the-tien-tri"]]) {
     const box = await p.getByTestId("secret").boundingBox(); await p.mouse.move(box.x + 80, box.y + 100); await p.mouse.down(); await p.getByTestId("role").waitFor(); await nap(600); await snap(p, name);
     if (p === w1) ok((await p.getByTestId("mates").textContent()) === w2.n, "Sói thấy đồng bọn"); await p.mouse.up();
   }
   await Promise.all(all.map((p) => tap(p, "ghi nhớ"))); await until(async () => (await phase(h)) === "NIGHT"); ok(1, "mọi người ghi nhớ xong thì tới đêm");
+  const dusk = await Promise.all(all.map(async (p) => { const x = p.getByTestId("nightfall"); await x.waitFor(); const html = await x.evaluate((e) => e.outerHTML); if (p === w1) { await x.click({ timeout: 1500 }); ok(!(await x.count()), "chạm một cái là tắt cảnh trời tối"); ok(!(await state(p)).me.pick && !(await p.locator("[data-testid=pick][aria-checked=true]").count()), "chạm tắt cảnh không bấm nhầm nút phía dưới"); } return html; }));
+  ok(new Set(dusk).size === 1, "cảnh trời tối giống hệt nhau trên mọi máy, bất kể vai gì");
+  await until(async () => !(await h.getByTestId("nightfall").count()), 4000);
 
   /* Đêm 1: Sói cắn Dân Làng, Tiên Tri soi Sói */
   await w1.fill("#say-PACK", "BIMAT_SOI"); await w1.getByRole("button", { name: "Gửi tin nhắn" }).click(); await w2.getByText("BIMAT_SOI").waitFor(); ok(1, "bầy Sói nhắn riêng được");
   await choose(w1, villager.id); await tap(w1, /^Cắn/); await nap(300); await snap(w2, "dem-soi");
-  await seer.reload(); await seer.getByText("Soi ai đêm nay?").waitFor(); ok(1, "F5 giữa đêm về đúng vai");
+  await seer.reload(); await seer.getByText("Soi ai đêm nay?").waitFor(); ok(!(await seer.getByTestId("nightfall").count()), "F5 giữa đêm về đúng vai, không chiếu lại cảnh trời tối");
   await choose(seer, w1.id); await snap(seer, "dem-tien-tri"); await tap(seer, /^Soi/); await seer.getByTestId("seen").getByText("Là Sói!").waitFor(); await nap(300); await snap(seer, "soi-xong"); ok(1, "Tiên Tri thấy kết quả ngay");
   await choose(guard, guard.id); await tap(guard, /^Che/);
   await snap(villager, "dem-dan"); for (const p of [villager, witch, hunter]) { await choose(p, w2.id); await tap(p, /^Nghi/); }
