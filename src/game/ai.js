@@ -1,8 +1,9 @@
 /*
- * AI tạo từ khóa. Mặc định máy chủ nhờ AI của Cloudflare (makePair), không ai trong phòng thấy trước.
- * Khi hết lượt miễn phí trong ngày thì chủ phòng dùng key riêng (generatePair): chạy trên máy họ, key không gửi lên máy chủ của game.
+ * AI tạo từ khóa của Gián Điệp và từ để vẽ của Họa Sĩ Tay Mơ. Mặc định máy chủ nhờ AI của Cloudflare (makePair, makeWords), không ai trong phòng thấy trước.
+ * Khi hết lượt miễn phí trong ngày thì chủ phòng dùng key riêng (generatePair, generateWords): chạy trên máy họ, key không gửi lên máy chủ của game.
  */
-import { MAX_WORDS, pairProblem, rnd } from "./config.js";
+import { MAX_WORDS, pairProblem, rnd, shuffle } from "./config.js";
+import { cleanWords } from "./draw-config.js";
 
 // Thử lần lượt: model bị khai tử (404) hoặc hết lượt (429) thì chuyển sang model kế tiếp.
 const GROQ_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
@@ -154,27 +155,74 @@ const askCloudflare = (ai, { max = 2000, count } = {}) => async (model, prompt) 
 };
 
 /** Nhờ AI của Cloudflare. used là các từ đã chơi, từ cũ tới mới. */
-const makePair = (ai, { hint, used }) => think({ models: CLOUDFLARE_MODELS, ask: askCloudflare(ai), hint, used, shown: 80 });
+const makePair = (ai, { hint, used }) => think({ models: CLOUDFLARE_MODELS, ask: askCloudflare(ai), ...pairTask({ hint, used, shown: 80 }) });
+/** Từ cho cả một ván vẽ, chỉ một lần gọi. n: xin chừng này từ, need: ít nhất phải có. */
+const makeWords = (ai, task) => think({ models: CLOUDFLARE_MODELS, ask: askCloudflare(ai, { max: 3000 }), ...wordTask({ ...task, shown: 120 }) });
 
 /** Dùng key riêng của chủ phòng. */
 async function generatePair({ hint, key, used, remember }) {
-  const pair = await think({ ...pickAI(key), hint, used, shown: 400 });
+  const pair = await think({ ...pickAI(key), ...pairTask({ hint, used, shown: 400 }) });
   remember([...used, pair.civilianWord, pair.impostorWord]);
   return pair;
 }
+async function generateWords({ key, ...task }) { return think({ ...pickAI(key), ...wordTask({ ...task, shown: 200 }) }); }
 
-/** Trả về { topic, civilianWord, impostorWord } hoặc ném FriendlyError. Không có bộ từ dự phòng nào trong code. */
-async function think({ models, ask, hint, used, shown }) {
+/** Hai loại đề. build(note): lời nhờ AI; read(raw): { value } nếu dùng được, không thì { note } để nhắc AI ở lần sau. */
+const pairTask = ({ hint, used, shown }) => ({
+  build: (note) => buildPrompt({ hint, used: used.slice(-shown), note }),
+  read(raw) {
+    const pair = parsePair(raw);
+    const problem = pair ? pairProblem(pair, used) : "Lần trước bạn trả về sai định dạng. Chỉ trả về JSON hợp lệ.";
+    return problem ? { note: problem } : { value: pair };
+  },
+  tired: "AI chưa nghĩ ra cặp từ đủ mới và đủ ngắn. Bấm thử lại, hoặc đổi chủ đề gợi ý.",
+});
+function wordTask({ hint, used, n, need, shown }) {
+  const got = []; // gom qua các lần hỏi, thiếu bao nhiêu xin thêm bấy nhiêu
+  return {
+    build: (note) => buildWords({ hint, used: [...used.slice(-shown), ...got], n: Math.max(6, n - got.length), note }),
+    read(raw) {
+      const m = String(raw || "").match(/\{[\s\S]*\}/);
+      let list = null;
+      try { list = JSON.parse(m?.[0]).words; } catch { /* sai định dạng */ }
+      if (!Array.isArray(list)) return { note: "Lần trước bạn trả về sai định dạng. Chỉ trả về JSON hợp lệ." };
+      got.push(...cleanWords(list, [...used, ...got]));
+      return got.length >= need ? { value: got } : { note: "Nhiều từ vừa rồi quá dài, bị trùng hoặc có ký tự lạ. Hãy nghĩ các từ khác." };
+    },
+    tired: "AI chưa nghĩ đủ từ để vẽ. Bấm thử lại, hoặc đổi chủ đề gợi ý.",
+  };
+}
+function buildWords({ hint, used, n, note }) {
+  return [
+    `Bạn là người ra đề cho trò chơi vẽ và đoán bằng tiếng Việt: một người vẽ bằng ngón tay trên điện thoại trong khoảng một phút, những người khác nhìn hình đoán từ. Hãy nghĩ ra đúng ${n} từ.`,
+    hint ? `CHỦ ĐỀ CHỦ PHÒNG YÊU CẦU: ${JSON.stringify(hint)}. Mọi từ phải thuộc hoặc gắn chặt với chủ đề này.`
+      : `KHÔNG CÓ CHỦ ĐỀ: trải đều nhiều loại khác nhau. Lấy gợi hứng từ các bối cảnh: ${shuffle(ANGLES).slice(0, 8).join(", ")}. Mỗi bối cảnh vài từ, đừng dồn vào một loại.`,
+    `ENTROPY SEED: ${Math.random()}. Dùng seed này để ra bộ từ khác hẳn mọi lần.`,
+    "QUY TẮC VÀNG:",
+    "- Từ phải VẼ RA ĐƯỢC và NHÌN HÌNH ĐOÁN ĐƯỢC: con vật, đồ vật, món ăn, cây cối, xe cộ, nơi chốn, nghề nghiệp, thời tiết, bộ phận cơ thể, hoặc một hành động dễ diễn tả bằng hình.",
+    "- Không dùng khái niệm trừu tượng, cảm xúc khó vẽ, tên riêng, nhãn hiệu, từ chuyên môn, từ tiếng nước ngoài.",
+    `- Mỗi từ tối đa ${MAX_WORDS} chữ đếm theo dấu cách và không quá 18 ký tự. Người Việt nào cũng biết. Viết thường, đúng dấu, không số, không dấu gạch, không giải thích. Gọi đúng như người Việt hay gọi, có loại từ nếu thường nói kèm.`,
+    "- Trộn độ khó: khoảng một nửa rất dễ, một phần ba vừa, còn lại khó hơn chút như hành động hoặc cảnh.",
+    "- Các từ khác hẳn nhau, không đồng nghĩa, không có hai từ vẽ ra giống hệt nhau.",
+    "- Nội dung lành mạnh, không bạo lực, không nhạy cảm, không xúc phạm ai.",
+    `DANH SÁCH CẤM (ĐÃ CHƠI): ${JSON.stringify(used)}. Không dùng lại từ nào trong danh sách này.`,
+    note || "",
+    "Chỉ trả về duy nhất một JSON, không giải thích:",
+    '{"words": ["từ thứ nhất", "từ thứ hai"]}',
+  ].filter(Boolean).join("\n");
+}
+
+/** Hỏi AI tới khi có kết quả dùng được, hoặc ném FriendlyError. Không có bộ từ dự phòng nào trong code. */
+async function think({ models, ask, build, read, tired }) {
   let mi = 0;
   let note = "";
   let last = null;
   for (let attempt = 0; attempt < 6 && mi < models.length; attempt++) {
     try {
-      const pair = parsePair(await ask(models[mi], buildPrompt({ hint, used: used.slice(-shown), note })));
-      const problem = pair ? pairProblem(pair, used) : "Lần trước bạn trả về sai định dạng. Chỉ trả về JSON hợp lệ.";
-      if (!problem) return pair;
-      note = "LƯU Ý: " + problem;
-      last = new FriendlyError("AI chưa nghĩ ra cặp từ đủ mới và đủ ngắn. Bấm thử lại, hoặc đổi chủ đề gợi ý.");
+      const r = read(await ask(models[mi], build(note)));
+      if (r.value) return r.value;
+      note = "LƯU Ý: " + r.note;
+      last = new FriendlyError(tired);
       if (attempt >= 3) mi++;
     } catch (e) {
       last = e instanceof FriendlyError ? e : new FriendlyError("Có lỗi lạ khi gọi AI. Thử lại nhé.");
@@ -186,4 +234,4 @@ async function think({ models, ask, hint, used, shown }) {
   throw last;
 }
 
-export { FriendlyError, askCloudflare, detectKey, generatePair, makePair };
+export { FriendlyError, askCloudflare, detectKey, generatePair, generateWords, makePair, makeWords };

@@ -16,6 +16,7 @@ const EMPTY_MS = 15 * 60e3; // phòng không còn ai thì giữ lại chừng n�
 const LIST_MS = 5 * 60e3; // làm mới tin treo ở mục Tìm phòng
 const MAX_TEXT = 4000;
 const MAX_SOCKETS = 40;
+const LAZY_MS = 4000; // nét vẽ và lời nói gom lại chừng này rồi mới lưu một lần
 const BURST = 40; // số gói tối đa mỗi 5 giây từ một kết nối
 
 const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
@@ -37,12 +38,14 @@ export class Room extends DurableObject {
   /** r: { code, game: tên game đang chơi, seats: { mã người chơi: { hash, seq } }, kicked, emptyAt, pending, listed }. */
   async load() {
     const saved = await this.ctx.storage.get("room");
+    const ink = await this.ctx.storage.get("ink");
     this.r = saved?.room || null;
     this.game = null;
     this.photos = null;
     if (!this.r) return;
     try {
       this.game = openGame(this.r.game, saved.game, this.r.code);
+      this.game.loadInk?.(ink);
       this.game.view();
     } catch (e) {
       // Bản mới không đọc được ván cũ: giữ phòng và người, bắt đầu lại từ phòng chờ.
@@ -79,7 +82,7 @@ export class Room extends DurableObject {
     if (!game.g.players.length && r.used) { await this.destroy(); return; }
     r.emptyAt = game.people().some((p) => p.connected) ? 0 : r.emptyAt || Date.now();
     game.dirty = false;
-    this.store();
+    if (game.soft) this.later(); else this.store();
     this.broadcast();
     this.publish();
     if (r.pending.length) this.ctx.waitUntil(this.settle());
@@ -95,8 +98,27 @@ export class Room extends DurableObject {
     await this.guard("job", () => this.game.done(id, result));
     if (this.game?.dirty) await this.commit();
   }
-  store() { this.ctx.storage.put("room", { room: this.r, game: this.game.save() }); }
+  store() {
+    clearTimeout(this.lazy);
+    this.lazy = 0;
+    this.ctx.storage.put("room", { room: this.r, game: this.game.save() });
+    const ink = this.game.saveInk?.();
+    if (ink) this.ctx.storage.put("ink", ink);
+  }
+  /** Lưu sau một chút. Có hẹn giờ đang chờ thì phòng không ngủ, nên không mất gì trừ khi máy chủ khởi động lại đúng lúc đó. */
+  later() { this.lazy = this.lazy || setTimeout(() => { this.lazy = 0; if (this.r) this.store(); }, LAZY_MS); }
+  /** Đường nhanh cho nét vẽ: game kiểm tra, rồi chuyển thẳng cho những người khác, không phát lại cả ván. */
+  live(ws, id, d) {
+    let r = null;
+    try { r = this.game.live?.(id, d); } catch (e) { this.complain("live", e); }
+    if (!r) return;
+    if (r.to) this.sockets().forEach((x) => { if (x !== ws && x.deserializeAttachment()?.id) send(x, { t: "LIVE", d: r.to }); });
+    if (r.back) send(ws, { t: "LIVE", d: r.back });
+    this.later();
+  }
   async destroy(why) {
+    clearTimeout(this.lazy);
+    this.lazy = 0;
     this.attend([]);
     const { code, pending } = this.r;
     this.r = null;
@@ -209,6 +231,7 @@ export class Room extends DurableObject {
     const a = ws.deserializeAttachment() || {};
     const seat = this.r.seats[a.id];
     if (!seat) return;
+    if (m.t === "LIVE") { this.live(ws, a.id, m.d); return; }
     if (m.t === "LEAVE") {
       delete this.r.seats[a.id];
       ws.serializeAttachment({ ...a, id: "" });
@@ -264,6 +287,8 @@ export class Room extends DurableObject {
     game.back(id);
     send(ws, { t: "WELCOME", id, code: r.code, seq: r.seats[id].seq, build: BUILD });
     await this.commit();
+    const picture = this.game?.picture?.();
+    if (picture) send(ws, { t: "LIVE", d: picture });
   }
   /** Kết nối đã đóng hoặc đã chết. */
   gone(ws) {

@@ -1,6 +1,6 @@
 /*
  * Bàn chơi: phần giống nhau của mọi game. Ghế ngồi, chủ phòng, điểm trong phòng, chat, hẹn giờ, rời và nối lại.
- * Luật của từng game kế thừa lớp này: engine.js (Gián Điệp), wolf.js (Ma Sói). Danh sách game ở games.js.
+ * Luật của từng game kế thừa lớp này: engine.js (Gián Điệp), wolf.js (Ma Sói), draw.js (Họa Sĩ Tay Mơ). Danh sách game ở games.js.
  *
  * Mỗi game phải có: kind, SCHEMA, DEFAULTS, blank(code), view(), secret(p), kill(p), timeout(), act(), setSettings(patch), reset().
  */
@@ -72,7 +72,8 @@ class Table {
 
   find(id) { return this.g.players.find((p) => p.id === id); }
   alive() { return this.g.players.filter((p) => p.inGame && p.isAlive); }
-  commit() { this.dirty = true; }
+  /** soft: thay đổi vừa rồi chỉ là lời nói, room.js phát ngay nhưng gom lại rồi mới lưu. */
+  commit() { this.dirty = true; this.soft = false; }
   setTimer(sec) {
     this.g.total = sec || 0;
     this.g.deadline = sec ? Date.now() + sec * 1000 : null;
@@ -338,8 +339,10 @@ class Table {
     // Chỉ người có tài khoản được cộng vào bảng xếp hạng chung.
     // Ván có bot mà ít người thật quá thì chỉ để tập: không vào bảng xếp hạng, không xu, không nhiệm vụ.
     if (!counts(g.players)) return;
-    this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won ? 1 : 0, coins(p), coins(p) ? { game: this.kind, role: p.role, won: p.won, hits: p.hits || 0, alive: !!p.isAlive } : null]) });
+    this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won ? 1 : 0, coins(p), coins(p) ? { game: this.kind, role: p.role, won: p.won, hits: p.hits || 0, alive: !!p.isAlive, ...this.deed(p) } : null]) });
   }
+  /** Việc riêng của từng game cần cho nhiệm vụ ngày. */
+  deed() { return {}; }
   /** Bỏ mọi thứ của ván vừa xong. Mỗi game trả về các trường riêng cần xóa. */
   reset() { return {}; }
   toLobby() {

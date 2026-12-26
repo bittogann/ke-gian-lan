@@ -4,7 +4,7 @@
  */
 import { hasBad } from "./filter.js";
 import { HAVE_MAX } from "./config.js";
-import { FriendlyError, makePair } from "./ai.js";
+import { FriendlyError, makePair, makeWords } from "./ai.js";
 import { botJobs } from "./bot-ai.js";
 import { fresh, learn } from "./bot-hoc.js";
 
@@ -18,12 +18,24 @@ const TIRED = "Chưa nghĩ ra từ cho ván này. Đợi một chút rồi chủ
 /** Lượt miễn phí của Cloudflare làm mới lúc 0 giờ UTC, tức 7 giờ sáng Việt Nam. */
 const tomorrow = () => (Math.floor(Date.now() / DAY) + 1) * DAY;
 
+/** Mạng hoặc tài khoản này đã dùng hết số ván trong ngày thì trả về lời báo. */
+async function spent(who, take) {
+  const day = Math.floor(Date.now() / DAY);
+  for (const id of new Set([who.ip, who.uid].filter(Boolean)))
+    if (!(await take(`w|${day}|${id}`, DAILY, DAY))) return { error: `Hôm nay nhóm mình đã chơi đủ ${DAILY} ván. Hẹn chơi tiếp sau 7 giờ sáng mai nhé!`, keyUntil: tomorrow() };
+  return null;
+}
+function noWords(e) {
+  if (!(e instanceof FriendlyError)) throw e;
+  if (e.empty) return { error: "Hôm nay game đã hết lượt chơi. Hẹn chơi tiếp sau 7 giờ sáng mai nhé!", keyUntil: tomorrow() };
+  return { error: TIRED, keyUntil: Date.now() + PAUSE };
+}
+
 const jobs = {
   /** Nghĩ cặp từ cho ván mới. Trả về { pair } hoặc { error, keyUntil }. */
   async pair({ hint, used }, { env, who, take }) {
-    const day = Math.floor(Date.now() / DAY);
-    for (const id of new Set([who.ip, who.uid].filter(Boolean)))
-      if (!(await take(`w|${day}|${id}`, DAILY, DAY))) return { error: `Hôm nay nhóm mình đã chơi đủ ${DAILY} ván. Hẹn chơi tiếp sau 7 giờ sáng mai nhé!`, keyUntil: tomorrow() };
+    const full = await spent(who, take);
+    if (full) return full;
     const { results } = await env.DB.prepare("SELECT a, b FROM words ORDER BY id DESC LIMIT ?").bind(RECENT).all();
     const seen = [...results.reverse().flatMap((x) => [x.a, x.b]), ...used];
     try {
@@ -34,11 +46,13 @@ const jobs = {
         env.DB.prepare("DELETE FROM words WHERE id < (SELECT MAX(id) FROM words) - 200"),
       ]);
       return { pair };
-    } catch (e) {
-      if (!(e instanceof FriendlyError)) throw e;
-      if (e.empty) return { error: "Hôm nay game đã hết lượt chơi. Hẹn chơi tiếp sau 7 giờ sáng mai nhé!", keyUntil: tomorrow() };
-      return { error: TIRED, keyUntil: Date.now() + PAUSE };
-    }
+    } catch (e) { return noWords(e); }
+  },
+  /** Nghĩ từ để vẽ cho cả ván. extra: xin thêm giữa ván, không tính là ván mới. Trả về { words } hoặc { error, keyUntil }. */
+  async words({ hint, used, n, need, extra }, { env, who, take }) {
+    const full = !extra && await spent(who, take);
+    if (full) return full;
+    try { return { words: await makeWords(env.AI, { hint, used, n, need }) }; } catch (e) { return noWords(e); }
   },
   /** Lấy một món khỏi kho của người ném. Một lệnh duy nhất nên bấm từ hai máy cùng lúc cũng không ném quá số đang có. */
   async pay({ uid, k }, { env }) {

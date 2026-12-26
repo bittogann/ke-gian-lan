@@ -1,6 +1,6 @@
 # Kẻ Gian Lận
 
-Game tiệc tùng online tiếng Việt, gồm hai game: Gián Điệp và Ma Sói. Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
+Game tiệc tùng online tiếng Việt, gồm ba game: Gián Điệp, Ma Sói và Họa Sĩ Tay Mơ (vẽ và đoán). Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
 
 ## Cấu trúc: đổi tính năng thì sửa ở đâu
 
@@ -12,19 +12,21 @@ Game tiệc tùng online tiếng Việt, gồm hai game: Gián Điệp và Ma S�
 | `migrations/` | Các bảng dữ liệu | Chỉ thêm tệp mới, không sửa tệp cũ. Máy chủ tự chạy tệp mới |
 | `nhac/` | Nhạc | Thay hoặc thêm tệp mp3 |
 
-Hai game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
+Ba game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 
 | | Luật | Màn hình |
 |---|---|---|
 | Phần chung | `src/game/table.js` | `src/ui/chung.jsx`, `src/ui/KeGianLan.jsx` |
 | Gián Điệp | `src/game/engine.js`, `config.js`, `ai.js` | `src/ui/KeGianLan.jsx` |
 | Ma Sói | `src/game/wolf.js`, `wolf-config.js` | `src/ui/MaSoi.jsx`, hình các vai ở `src/ui/vai.jsx` |
+| Họa Sĩ Tay Mơ | `src/game/draw.js`, `draw-config.js` | `src/ui/HoaSi.jsx`, bảng vẽ ở `src/ui/bang-ve.js` |
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
 - **Thêm đồ trang trí** (mũ, kính, khung, hiệu ứng vào phòng) hoặc đổi giá: sửa `DECOR` (`src/game/trang-tri.js`), vẽ hình cùng tên trong `src/ui/trang-tri.jsx`. Món đã bán ra thì đừng đổi tên hay bỏ.
 - **Thêm nhiệm vụ ngày**, đổi xu điểm danh: `QUESTS`, `POOLS` và `STREAK` trong `src/game/nhiem-vu.js`. Tiến độ chỉ cộng khi hết ván, đừng hiện giữa ván vì sẽ lộ vai.
-- **Thêm game thứ ba:** viết một lớp kế thừa `Table`, viết cách chơi của bot (`BRAINS` trong `bot.js`), ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
+- **Đổi tên game vẽ, màu, cỡ bút, điểm, thời gian:** tên ở `GAMES` (`KeGianLan.jsx`), còn lại ở đầu `draw-config.js`. Đừng đổi thứ tự màu, vì nét vẽ gửi đi bằng số thứ tự.
+- **Thêm game thứ tư:** viết một lớp kế thừa `Table`, viết cách chơi của bot (`BRAINS` trong `bot.js`, không có thì game đó tự ẩn nút bot), ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
 
 Chat ở phòng chờ là danh sách riêng (`talk` trong `table.js`, `LobbyChat` trong `KeGianLan.jsx`): chỉ gửi đi lúc ở phòng chờ, giữ 60 tin gần nhất, mất khi phòng đóng.
 
@@ -105,6 +107,15 @@ Bot dùng chung 10.000 đơn vị AI miễn phí mỗi ngày với việc tạo 
 
 Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` trong D1.
 
+## Họa Sĩ Tay Mơ
+
+Mỗi lượt có ba bước: người vẽ chọn 1 trong 3 từ, cả phòng đoán, rồi hiện đáp án. Từ do AI nghĩ một lần đầu ván, không có danh sách soạn sẵn.
+
+- **Nét vẽ** không đi theo đường của các thao tác khác. Máy người vẽ gộp nét, cứ khoảng 0,2 giây gửi một lần (`live()` trong `link.js`), phòng chuyển thẳng cho các máy khác (`LIVE` trong `room.js`) và cất tranh vài giây một lần. Người vào sau hoặc nối lại nhận cả bức tranh.
+- **Đáp án** chỉ có trong gói tin của người vẽ và người đã đoán ra. Lời đoán gần đúng chỉ người gõ thấy. So đáp án ở `judge()` (`draw-config.js`): bỏ dấu và thiếu "con", "cái", "quả" vẫn đúng.
+- **Tranh bậy:** quá nửa số người đoán bấm cờ thì bỏ tranh, họa sĩ không có điểm. Chủ phòng mời ra được ngay giữa ván. Báo cáo không kèm hình vẽ.
+- Game này không có bot, vì bot không vẽ và không nhìn được tranh.
+
 ## Bạn bè và bảng tuần
 
 Bạn bè nằm ở `src/online/friends.js` và `src/ui/BanBe.jsx`. Trang game hỏi thăm máy chủ mỗi 20 giây khi người có tài khoản đang ở màn hình chính hoặc phòng chờ (60 giây nếu chưa có bạn hoặc để máy yên 5 phút), không hỏi khi đang giữa ván hay đã tắt màn hình. Gần hết lượt miễn phí thì tăng `PULSE_MS` trong `BanBe.jsx`.
@@ -123,4 +134,4 @@ Xu điểm danh và nhiệm vụ không tính vào mức tối đa mỗi ngày c
 
 ## Giới hạn gói miễn phí của Cloudflare (xem ngày 25/12/2026)
 
-100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt, thả cảm xúc) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.
+100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt, thả cảm xúc) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Game vẽ tốn nhất là thời gian phòng phải thức: ước tính, chưa đo thật, khoảng 50 ván dài mỗi ngày (8 người, 3 vòng). Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.

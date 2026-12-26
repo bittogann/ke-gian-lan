@@ -257,7 +257,7 @@ async function weekTop(db, me, by) {
   const place = mine ? 1 + (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM weeks WHERE week = ? AND ${by} > ? LIMIT 999)`).bind(week, mine[by]).first()).n : 0;
   return { rows: rows.results, last: last.results[0] || null, me: me ? { ...profile(me), photo: "", place, week: mine || { points: 0, games: 0, wins: 0 } } : null };
 }
-const REASONS = { chat: "Lời lẽ xúc phạm", photo: "Ảnh không phù hợp", name: "Tên không phù hợp", cheat: "Phá ván hoặc gian lận", other: "Lý do khác" };
+const REASONS = { chat: "Lời lẽ xúc phạm", photo: "Ảnh không phù hợp", name: "Tên không phù hợp", draw: "Vẽ hoặc viết bậy", cheat: "Phá ván hoặc gian lận", other: "Lý do khác" };
 /** Mỗi ngày dọn một lần phiên hết hạn, kết quả cũ và bộ đếm, nhân lúc có người mở phòng. */
 async function tidy(db) {
   const now = Date.now();

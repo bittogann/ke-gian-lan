@@ -137,6 +137,7 @@ function plan(t, now = Date.now()) {
   const bots = g.players.filter((p) => p.bot);
   const v = t.view();
   if (v.phase === "LOBBY") { if (bots.length) lobby(t, v, bots, now); return; }
+  if (!BRAINS[t.kind]) return; // game không có bot thì cũng không có gì để học
   const heard = observe(t, v);
   const key = [v.phase, v.round, v.wave, v.turn, v.candidates ? 1 : 0, v.asker, v.hunter, v.news?.kind].join("|");
   const turned = mind.key !== key;

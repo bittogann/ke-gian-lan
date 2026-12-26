@@ -44,10 +44,10 @@ const COINS = { play: 10, win: 5, day: 150, minMs: 90e3, people: 3 };
 const TOSS_GAP = 3000; // mỗi người cách nhau ít nhất 3 giây giữa hai lần thả
 const TOSS_MAX = 6; // cả phòng thả tối đa chừng này trong một lượt TOSS_GAP, để đông người cũng không rối màn hình
 /**
- * Lúc này người p có được thả vào người khác, hoặc bị thả, hay không. Chỉ những lúc ai cũng công khai: phòng chờ, tranh luận, tổng kết.
+ * Lúc này người p có được thả vào người khác, hoặc bị thả, hay không. Chỉ những lúc ai cũng công khai: phòng chờ, tranh luận, tổng kết, và lúc xem đáp án của Họa Sĩ Tay Mơ (SHOW).
  * Không bao giờ thêm ban đêm của Ma Sói, vì ai đang rảnh tay sẽ lộ vai. Người đã bị loại không được thả, vì họ có thể đã biết đáp án.
  */
-const tossable = (phase, p) => !!p && (phase === "LOBBY" || phase === "END_GAME" ? !!p.connected : phase === "DISCUSSION" && !!p.inGame && !!p.isAlive);
+const tossable = (phase, p) => !!p && (phase === "LOBBY" || phase === "END_GAME" ? !!p.connected : (phase === "DISCUSSION" || phase === "SHOW") && !!p.inGame && !!p.isAlive);
 const DEFAULTS = { cheats: 1, minutes: 3, voteSec: T.vote, waves: 2, open: true, white: true, clown: true };
 
 const rnd = (n) => {

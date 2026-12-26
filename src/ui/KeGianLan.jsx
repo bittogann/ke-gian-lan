@@ -1,9 +1,9 @@
 /*
  * KẺ GIAN LẬN: "Ai đang nói dối giữa chúng ta?"
- * Khung ứng dụng (màn hình chính, chọn game, phòng, tài khoản, quản trị) và các màn hình của Gián Điệp. Ma Sói ở MaSoi.jsx.
+ * Khung ứng dụng (màn hình chính, chọn game, phòng, tài khoản, quản trị) và các màn hình của Gián Điệp. Ma Sói ở MaSoi.jsx, Họa Sĩ Tay Mơ ở HoaSi.jsx.
  * Chỉ đọc "view" công khai và từ khóa của chính mình do máy chủ gửi về.
  *   Đồ dùng chung    chung.jsx, hình các vai Ma Sói vai.jsx
- *   Luật chơi        ../game/engine.js, ../game/wolf.js (chạy trên máy chủ)
+ *   Luật chơi        ../game/engine.js, ../game/wolf.js, ../game/draw.js (chạy trên máy chủ)
  *   AI tạo từ khóa   ../game/ai.js (chạy trên máy chủ; hết lượt miễn phí thì chạy trên máy chủ phòng với key riêng của họ)
  *   Nền online       ../online/ (thêm tính năng thì không cần đụng tới)
  */
@@ -15,7 +15,7 @@ import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pe
 import { CLOWN, COINS, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TALK_GAP, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
   maxCheats, norm, tossable, withClown, withWhite, words } from "../game/config.js";
 import { hasBad } from "../game/filter.js";
-import { FriendlyError, detectKey, generatePair } from "../game/ai.js";
+import { FriendlyError, detectKey, generatePair, generateWords } from "../game/ai.js";
 import { RoomLink, newSeat } from "../online/link.js";
 import {
   Medal, TierUp, TitleList, accountMode, readProfile, local, session, cleanUser, USER_OK, PASS_MIN, CLOUD, Cloud, Accounts, own, cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, PREFS, Music,
@@ -24,6 +24,8 @@ import {
   Coin, GhostForm, Ranking, Segment, TossLayer, TossRow,
 } from "./chung.jsx";
 import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
+import { DrawGame, DrawRules, DrawScene, DrawSetup } from "./HoaSi.jsx";
+import { Ink } from "./bang-ve.js";
 import { WolfScene } from "./vai.jsx";
 import { Voice } from "./giong.js";
 import { Replay, ReplayButton } from "./xem-lai.jsx";
@@ -33,10 +35,11 @@ import { DailySheet } from "./nhiem-vu.jsx";
 import { QUESTS } from "../game/nhiem-vu.js";
 import { Confetti } from "./chuyen-dong.jsx";
 
-/** Hai game của app. Thêm game thì thêm vào đây và vào ../game/games.js. */
+/** Các game của app. Thêm game thì thêm vào đây, vào KITS và ../game/games.js. bg: nền thẻ chọn game. */
 const GAMES = {
-  spy: { name: "Gián Điệp", from: 3, about: "Ai đang cầm từ khóa khác cả bàn?", Art: Hero },
-  wolf: { name: "Ma Sói", from: 5, about: "Đêm Sói cắn, ngày cả làng truy tìm.", Art: WolfScene },
+  spy: { name: "Gián Điệp", from: 3, about: "Ai đang cầm từ khóa khác cả bàn?", Art: Hero, bg: "#0A56C2" },
+  wolf: { name: "Ma Sói", from: 5, about: "Đêm Sói cắn, ngày cả làng truy tìm.", Art: WolfScene, bg: "#141C4A" },
+  draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Một người vẽ, cả phòng thi nhau đoán.", Art: DrawScene, bg: "#0B7A55" },
 };
 const gameName = (view) => GAMES[view?.game]?.name || GAMES.spy.name;
 
@@ -103,7 +106,7 @@ function Rules({ game, onClose }) {
   return (
     <Sheet title="Cách chơi" onClose={onClose}>
       <div className="mb-4"><Segment label="Game" value={at} options={Object.entries(GAMES).map(([key, g]) => [key, g.name])} onChange={setAt} /></div>
-      {at === "wolf" ? <WolfRules /> : <SpyRules />}
+      {at === "wolf" ? <WolfRules /> : at === "draw" ? <DrawRules /> : <SpyRules />}
     </Sheet>
   );
 }
@@ -111,9 +114,9 @@ function Rules({ game, onClose }) {
 /** Chọn game: lúc tạo phòng, hoặc đổi trong phòng chờ. */
 const GamePicker = ({ now, solo, onPick }) => (
   <div className="flex-1 flex flex-col justify-center gap-5">
-    {Object.entries(GAMES).map(([key, { name, from, about, Art }]) => (
-      <button key={key} type="button" data-testid={`game-${key}`} aria-pressed={now ? now === key : undefined} onClick={() => { Sound.unlock(); Sound.tap(); onPick(key); }} className={`sticker mx-1 rounded-3xl overflow-hidden text-left active:scale-[.98] transition-transform ${key === "wolf" ? "bg-[#141C4A]" : "bg-[#0A56C2]"}`}>
-        <Art className="block w-full h-[min(176px,22vh)]" />
+    {Object.entries(GAMES).filter(([key]) => !solo || !KITS[key].noBots).map(([key, { name, from, about, Art, bg }]) => (
+      <button key={key} type="button" data-testid={`game-${key}`} aria-pressed={now ? now === key : undefined} onClick={() => { Sound.unlock(); Sound.tap(); onPick(key); }} className={`sticker mx-1 rounded-3xl overflow-hidden text-left active:scale-[.98] transition-transform`} style={{ background: bg }}>
+        <Art className="block w-full h-[clamp(60px,calc(33dvh_-_125px),176px)]" />
         <span className="block bg-[#DCEBFC] text-[#0B0B0F] px-4 py-2.5 border-t-[3px] border-[#0B0B0F]">
           <span className="flex items-baseline justify-between gap-2"><b className="comic text-[30px] leading-tight">{name}</b><b className="text-[14px] whitespace-nowrap">{now === key ? "Đang chọn" : solo ? "" : `Từ ${from} người`}</b></span>
           <span className="block text-[15px] font-medium leading-snug">{about}</span>
@@ -471,7 +474,7 @@ function OwnKey({ value, onChange }) {
   );
 }
 
-/** Phần của Gián Điệp trong phòng chờ. Ma Sói có WolfSetup cùng dạng ở MaSoi.jsx. */
+/** Phần của Gián Điệp trong phòng chờ. Ma Sói có WolfSetup, Họa Sĩ Tay Mơ có DrawSetup cùng dạng. */
 const SpySetup = {
   min: MIN_PLAYERS,
   nice: 6, // với bot thì mời đủ chừng này người cho vui
@@ -492,6 +495,8 @@ const SpySetup = {
     </>);
   },
 };
+
+const KITS = { spy: SpySetup, wolf: WolfSetup, draw: DrawSetup };
 
 /** Chat phòng chờ: dải nhỏ ở đáy luôn hiện hai tin mới nhất, chạm vào thì mở khung đầy đủ. */
 function LobbyChat({ view, me, ctl }) {
@@ -544,7 +549,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
     } catch (e) { if (e?.name !== "AbortError") setCopied("Đọc mã cho bạn bè nhé"); }
     setTimeout(() => setCopied(""), 2200);
   };
-  const kit = view.game === "wolf" ? WolfSetup : SpySetup;
+  const kit = KITS[view.game] || SpySetup;
   const { main, more } = kit.summary({ s, n, isHost, hint });
   const practice = view.players.some((p) => p.bot) && view.players.filter((p) => !p.bot).length < COINS.people;
   const [swap, setSwap] = useState(false);
@@ -558,7 +563,8 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
       foot={<><LobbyChat view={view} me={me} ctl={ctl} />{isHost ? <>
         {(ctl.keyError || view.error) && <Alert onClose={() => ctl.clearError()}>{ctl.keyError || view.error}</Alert>}
         {view.needKey && <OwnKey value={apiKey} onChange={setApiKey} />}
-        {live < kit.min ? <Btn kind="green" onClick={() => ctl.act("BOTS", kit.nice - n)}><BotIcon size={22} />Thêm {kit.nice - n} bot để chơi luôn</Btn>
+        {live < kit.min && kit.noBots ? <Btn disabled><Users size={22} />Cần thêm {kit.min - live} người để bắt đầu</Btn>
+          : live < kit.min ? <Btn kind="green" onClick={() => ctl.act("BOTS", kit.nice - n)}><BotIcon size={22} />Thêm {kit.nice - n} bot để chơi luôn</Btn>
           : <Btn disabled={view.busy} onClick={() => ctl.start()}><Sparkles size={22} />Bắt đầu ván mới</Btn>}
       </> : <>
         {view.error && <Alert>{view.error}</Alert>}
@@ -573,7 +579,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
         {s.open && live < kit.min && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="waiting">Cần thêm {kit.min - live} người. Ai bấm Chơi nhanh sẽ vào phòng này.</p>}
         <div className="shrink-0 flex gap-3 mx-1">
           <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" onClick={onFriends}><UserPlus size={20} />Mời bạn bè</Btn>
-          {isHost && live >= kit.min && n < MAX_PLAYERS && <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" disabled={view.busy} onClick={() => ctl.act("BOTS", 1)}><BotIcon size={20} />Thêm bot</Btn>}
+          {isHost && !kit.noBots && live >= kit.min && n < MAX_PLAYERS && <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" disabled={view.busy} onClick={() => ctl.act("BOTS", 1)}><BotIcon size={20} />Thêm bot</Btn>}
         </div>
         <div className="shrink-0 flex items-center justify-between gap-3 px-1 -mb-2" data-testid="game">
           <span className="comic text-[30px] leading-tight">{gameName(view)}</span>
@@ -593,7 +599,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
           {isHost && <span className="font-bold text-[#F59E0B]">Chỉnh</span>}
         </button>
       </div>
-      {swap && <Sheet title="Đổi game" onClose={() => setSwap(false)}><GamePicker now={view.game || "spy"} onPick={(key) => { if (key !== (view.game || "spy")) ctl.act("GAME", key); setSwap(false); }} /><p className="mt-4 text-[14px] text-slate-300 text-center">Mọi người ở lại phòng, điểm giữ nguyên.</p></Sheet>}
+      {swap && <Sheet title="Đổi game" onClose={() => setSwap(false)}><GamePicker now={view.game || "spy"} onPick={(key) => { if (key !== (view.game || "spy")) ctl.act("GAME", key); setSwap(false); }} /><p className="mt-4 text-[14px] text-slate-300 text-center">Mọi người ở lại phòng, điểm giữ nguyên.{view.players.some((p) => p.bot) ? ` ${GAMES.draw.name} chưa có bot nên bot sẽ rời phòng.` : ""}</p></Sheet>}
       {ranks && (
         <Sheet title="Bảng xếp hạng" onClose={() => setRanks(false)}>
           <p className="text-[14px] text-slate-300 mb-3">Điểm cộng dồn sau {view.games} ván trong phòng này.</p>
@@ -1187,6 +1193,7 @@ export default function KeGianLan() {
   const thinking = useRef(false); // máy này đang nhờ AI bằng key riêng
   const [toast, setToast] = useState("");
 
+  Ink.send = (d) => link.current?.live(d);
   const setApiKey = (k) => { setApiKeyState(k); local.set("apiKey", k); };
   /* Người bị ẩn: chỉ ẩn trên máy này, tới khi đóng trang. */
   const [muted, setMuted] = useState(() => session.get("muted", []));
@@ -1200,7 +1207,7 @@ export default function KeGianLan() {
     const off = v.players.filter((p) => hidden.current.includes(muteKey(p)) || blocked.current.includes(p.pid)).map((p) => p.id);
     setView({
       ...v, at: Date.now(),
-      players: v.players.map((p) => ({ ...p, avatar: off.includes(p.id) ? parseInt(p.avatar, 10) : p.avatar })),
+      players: v.players.map((p) => ({ ...p, off: off.includes(p.id), avatar: off.includes(p.id) ? parseInt(p.avatar, 10) : p.avatar })),
       chat: v.chat.filter((c) => c.sys || !off.includes(c.id)),
       talk: (v.talk || []).filter((c) => !hidden.current.includes(muteKey({ id: c.id, pid: c.pid })) && !blocked.current.includes(c.pid)),
       emotes: v.emotes.filter((x) => !off.includes(x.id)),
@@ -1285,10 +1292,11 @@ export default function KeGianLan() {
       on: {
         welcome: (id) => {
           setMe(id); setJoining(false); quick.current = 0;
-          if (withBots.current === code) { withBots.current = ""; link.current.act("BOTS", (game === "wolf" ? WolfSetup : SpySetup).nice - 1); }
+          if (withBots.current === code) { withBots.current = ""; link.current.act("BOTS", KITS[game].nice - 1); }
         },
         state: (v, mine) => { setSecret(mine); receive(v); setScreen("room"); },
         photo: (k, data) => { if (cleanPhoto(data)) { Photos.set(k, data); if (raw.current) receive(raw.current); } },
+        live: (d) => Ink.receive(d),
         score: (s) => {
           const before = tierOf(own.get("stats", null)?.points || 0);
           own.set("stats", { points: s.points, games: s.games, wins: s.wins });
@@ -1338,7 +1346,7 @@ export default function KeGianLan() {
     setError("");
     setJoining(true);
     try {
-      const saved = game === "wolf" ? { ...local.get("wolf", {}), open: local.get("open", true) }
+      const saved = game !== "spy" ? { ...local.get(game, {}), open: local.get("open", true) }
         : Object.fromEntries(["open", "white", "clown", "minutes", "waves", "voteSec"].map((k) => [k, local.get(k, null)]));
       if (solo) saved.open = false; // chơi với bot thì không để người lạ vào giữa chừng
       const { code } = await Cloud.call("POST", "/rooms", { game, settings: saved });
@@ -1358,7 +1366,7 @@ export default function KeGianLan() {
     const page = window.KGL_BUILD;
     if (!build || !page || build === page || upgrade.busy || session.get("build") === build) return;
     const v = raw.current;
-    if (v?.phase === "DISCUSSION" && v.order[v.turn] === link.current?.id) return;
+    if ((v?.phase === "DISCUSSION" && v.order[v.turn] === link.current?.id) || (v?.drawer && v.drawer === link.current?.id && v.phase !== "SHOW")) return;
     upgrade.busy = true;
     // Phòng có thể đang chạy nốt bản cũ, nên hỏi lại máy chủ xem bản nào mới nhất.
     const latest = await Cloud.call("GET", "/build").then((r) => r.build, () => "");
@@ -1440,7 +1448,8 @@ export default function KeGianLan() {
         // Nhớ cho lần mở phòng sau. Số Kẻ Gian Lận và số Sói tùy số người nên không nhớ.
         const { cheats, wolves, open, ...keep } = patch;
         if (open !== undefined) local.set("open", open);
-        if (raw.current?.game === "wolf") local.set("wolf", { ...local.get("wolf", {}), ...keep });
+        const at = raw.current?.game || "spy";
+        if (at !== "spy") local.set(at, { ...local.get(at, {}), ...keep });
         else Object.entries(keep).forEach(([k, v]) => local.set(k, v));
         act("SETTINGS", patch); },
       clearError: () => { setKeyError(""); act("BUSY", {}); },
@@ -1450,6 +1459,7 @@ export default function KeGianLan() {
     };
   }, []);
   people.crown = isHost && phase === "LOBBY" ? (id) => ctl.act("CROWN", id) : null;
+  people.kick = isHost && view.game === "draw" && phase !== "LOBBY" ? (id) => ctl.kick(id) : null;
   ctl.keyError = keyError;
   ctl.start = async () => {
     if (!isHost || view.busy || thinking.current) return;
@@ -1460,7 +1470,13 @@ export default function KeGianLan() {
     thinking.current = true;
     ctl.act("BUSY", { on: true });
     try {
-      ctl.act("DEAL", await generatePair({ key: apiKey, hint: hint.trim(), used: local.get("usedWords", []), remember: (list) => local.set("usedWords", list) }));
+      if (view.game === "draw") {
+        const need = view.players.filter((p) => p.connected).length * view.settings.rounds + 2;
+        const used = local.get("usedDraw", []);
+        const list = await generateWords({ key: apiKey, hint: hint.trim(), used, need, n: Math.min(60, need * 2) });
+        local.set("usedDraw", [...used, ...list].slice(-300));
+        ctl.act("DEAL", { hint: hint.trim(), words: list });
+      } else ctl.act("DEAL", await generatePair({ key: apiKey, hint: hint.trim(), used: local.get("usedWords", []), remember: (list) => local.set("usedWords", list) }));
     } catch (err) {
       setKeyError(err instanceof FriendlyError ? err.message : "Có lỗi bất ngờ. Thử lại nhé."); // chỉ chủ phòng cần biết
       ctl.act("BUSY", {});
@@ -1530,6 +1546,7 @@ export default function KeGianLan() {
   else if (!view) body = null;
   else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} onFriends={() => online(() => setPals(true))} />;
   else if (view.game === "wolf") body = <WolfGame {...common} secret={secret} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
+  else if (view.game === "draw") body = <DrawGame {...common} secret={secret} own={view.needKey ? <OwnKey value={apiKey} onChange={setApiKey} /> : null} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (phase === "ROLE_REVEAL") body = <RoleReveal {...common} />;
   else if (phase === "DISCUSSION") body = <Discussion {...common} />;
   else if (phase === "VOTING") body = <Voting {...common} />;
@@ -1569,7 +1586,7 @@ export default function KeGianLan() {
       {hall && <Hall onAccount={() => { setHall(false); openAccount(); }} onClose={() => setHall(false)} />}
       {view?.busy && (
         <div className="absolute inset-0 z-30 bg-[#090D16]/90 grid place-items-center text-center p-6" role="status">
-          <div><Face i={10} className="w-36 h-36 mx-auto bob" /><p className="comic title text-4xl mt-4">AI đang soạn hồ sơ</p><p className="text-slate-200 mt-1">Đang tìm cặp từ chưa ai từng chơi…</p><Loader2 className="animate-spin mx-auto mt-4 text-[#F59E0B]" size={34} /></div>
+          <div><Face i={10} className="w-36 h-36 mx-auto bob" /><p className="comic title text-4xl mt-4">{view.game === "draw" ? "AI đang nghĩ đề" : "AI đang soạn hồ sơ"}</p><p className="text-slate-200 mt-1">{view.game === "draw" ? "Đang tìm những thứ khó vẽ nhất…" : "Đang tìm cặp từ chưa ai từng chơi…"}</p><Loader2 className="animate-spin mx-auto mt-4 text-[#F59E0B]" size={34} /></div>
         </div>
       )}
       {offline && screen === "room" && (

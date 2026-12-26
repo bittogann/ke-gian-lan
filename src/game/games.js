@@ -1,8 +1,9 @@
 /* Các game của phòng. Thêm game mới: viết một lớp kế thừa Table (table.js) rồi ghi tên vào đây. */
 import { GameEngine } from "./engine.js";
 import { WolfEngine } from "./wolf.js";
+import { DrawEngine } from "./draw.js";
 
-const GAMES = { spy: GameEngine, wolf: WolfEngine };
+const GAMES = { spy: GameEngine, wolf: WolfEngine, draw: DrawEngine };
 /** Phòng mở từ trước khi có nhiều game thì không ghi tên game: đó là Gián Điệp. */
 const gameOf = (name) => (typeof name === "string" && Object.hasOwn(GAMES, name) ? name : "spy");
 

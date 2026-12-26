@@ -9,6 +9,12 @@ const AI = {
     const ask = messages[0].content;
     if (ask.includes("het luot")) throw Object.assign(new Error("3036: you have used up your daily free allocation of 10,000 neurons"), { name: "AiError" });
     if (ask.includes("hong") || (ask.includes("doi model") && model.includes("120b"))) throw new Error("3040: Capacity temporarily exceeded");
+    if (ask.includes("vẽ và đoán")) {
+      await nap(300);
+      const [a, b] = [["con", "cái", "quả", "cây"], ["mèo", "rùa", "thuyền", "bưởi", "kẹo", "giường", "nấm", "đèn", "chuông", "lửa", "sóng", "răng", "khăn", "trống", "diều"]];
+      const words = b.map((x, i) => `${a[i % 4]} ${x} ${"abcdefghiklmnopq"[k % 16]}${"aeiou"[(k >> 4) % 5]}`); k++;
+      return { response: `Đây: ${JSON.stringify({ words: [...words, "một từ quá dài so với quy định", "x1"] })}` };
+    }
     // Bot nhờ AI: gợi ý, đọc bảng, viết lời.
     const reply = (o) => ({ response: JSON.stringify(o), usage: { prompt_tokens: 700, completion_tokens: 150 } });
     if (ask.includes('"goi_y"')) return reply({ goi_y: Array.from({ length: 26 }, (_, i) => ({ chu: `${["dùng", "thấy", "mua", "để", "cầm"][i % 5]}${i} mỗi${i} ngày${i}`, ro: 1 + (i % 5) })) });

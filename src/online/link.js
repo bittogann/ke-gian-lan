@@ -13,7 +13,7 @@ const WAITS = [200, 800, 1500, 3000, 5000];
 const newSeat = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 class RoomLink {
-  /** on: { welcome(id), state(v, me), photo(k, data), score(s), offline(bool), reject(why, gone), build(mã bản game đang chạy trên máy chủ) } */
+  /** on: { welcome(id), state(v, me), photo(k, data), live(d): nét vẽ, score(s), offline(bool), reject(why, gone), build(mã bản game đang chạy trên máy chủ) } */
   constructor({ api, code, seat, who, joined, on }) {
     Object.assign(this, { api, code, seat, who, on, joined: !!joined, closed: false, fails: 0, n: 0, queue: [], asked: 0, beatAt: 0 });
     this.wake = () => { if (!document.hidden) this.check(); };
@@ -66,6 +66,7 @@ class RoomLink {
     } else if (m.t === "STATE") { on.state(m.v, m.me); on.build(m.v.build); }
     else if (m.t === "ACK") this.queue = this.queue.filter((x) => x.n > m.n);
     else if (m.t === "PHOTO") on.photo(m.k, m.data);
+    else if (m.t === "LIVE") on.live(m.d);
     else if (m.t === "SCORE") on.score(m);
     else if (m.t === "REJECT") { this.close(false); on.reject(m.why, !!m.gone); }
   }
@@ -77,6 +78,8 @@ class RoomLink {
     this.queue = [...this.queue, x].slice(-20);
     if (this.ready) try { this.ws.send(x.text); } catch { this.lost(); }
   }
+  /** Gửi nét vẽ. Không xếp hàng: rớt mạng thì lúc nối lại máy chủ gửi về cả bức tranh. */
+  live(d) { if (this.ready) try { this.ws.send(JSON.stringify({ t: "LIVE", d })); } catch { this.lost(); } }
   /** Đổi tên, ảnh hoặc tài khoản: nối lại để máy chủ nhận đúng người. */
   update(who) { this.who = who; if (!this.closed) this.connect(); }
   drop() {

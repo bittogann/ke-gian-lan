@@ -1,9 +1,9 @@
 /*
  * Đồ dùng chung của giao diện: bộ nhớ máy, tài khoản, âm thanh, nhân vật, nút bấm, bảng chat, xếp hạng.
- * Màn hình của từng game: KeGianLan.jsx (khung ứng dụng và Gián Điệp), MaSoi.jsx (Ma Sói). Hình các vai: vai.jsx.
+ * Màn hình của từng game: KeGianLan.jsx (khung ứng dụng và Gián Điệp), MaSoi.jsx (Ma Sói), HoaSi.jsx (Họa Sĩ Tay Mơ). Hình các vai: vai.jsx.
  */
 import React, { useId, useState, useEffect, useRef } from "react";
-import { Ban, Flag, AlertTriangle, ArrowLeft, Crown, Eye, EyeOff, Fingerprint, Loader2, Minus, Plus, Send, Settings, Trophy, UserPlus, X,
+import { Ban, Flag, AlertTriangle, ArrowLeft, Crown, Eye, EyeOff, Fingerprint, Loader2, Minus, Plus, Send, Settings, Trophy, UserPlus, UserX, X,
 } from "lucide-react";
 
 import { CLOWN, EMOTES, cleanName, EMOTE_GAP, TOSSES, TOSS_GAP, WHITE, faceIndex, rnd, shuffle, tellsWord } from "../game/config.js";
@@ -673,6 +673,7 @@ function PlayerActions({ p, crown }) {
   const block = () => { if (sure || tie === "blocked") { people.block(p, tie !== "blocked"); setSure(false); } else setSure(true); };
   return (
     <div className="mt-4 flex flex-col gap-2">
+      {people.kick && !p.host && <Btn kind="ghost" onClick={() => people.kick(p.id)}><UserX size={18} />Mời ra khỏi phòng</Btn>}
       {crown && people.crown && p.connected && !p.host && <Btn onClick={() => people.crown(p.id)}><Crown size={20} />Trao quyền chủ phòng</Btn>}
       {people.tie && (p.pid ? (
         <div className="flex gap-2">
@@ -783,7 +784,7 @@ function TossLayer({ view, me }) {
   );
 }
 
-const REPORT_REASONS = [["chat", "Lời lẽ xúc phạm"], ["photo", "Ảnh không phù hợp"], ["name", "Tên không phù hợp"], ["cheat", "Phá ván hoặc gian lận"], ["other", "Lý do khác"]];
+const REPORT_REASONS = [["chat", "Lời lẽ xúc phạm"], ["photo", "Ảnh không phù hợp"], ["name", "Tên không phù hợp"], ["draw", "Vẽ hoặc viết bậy"], ["cheat", "Phá ván hoặc gian lận"], ["other", "Lý do khác"]];
 function ReportSheet({ p, view, onSent, onClose }) {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
@@ -1127,7 +1128,7 @@ function Ranking({ view, me, tap }) {
 
 const Segment = ({ label, value, options, onChange }) => (
   <div className="flex rounded-xl bg-slate-800 p-1" role="group" aria-label={label}>
-    {options.map(([k, text]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => { Sound.tap(); onChange(k); }} className={`flex-1 min-h-[40px] px-2 rounded-lg font-bold whitespace-nowrap ${value === k ? "bg-[#DCEBFC] text-[#0B0B0F]" : "text-slate-300"}`}>{text}</button>)}
+    {options.map(([k, text]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => { Sound.tap(); onChange(k); }} className={`flex-1 min-h-[40px] px-2 rounded-lg font-bold whitespace-nowrap ${options.length > 2 ? "text-[14px]" : ""} ${value === k ? "bg-[#DCEBFC] text-[#0B0B0F]" : "text-slate-300"}`}>{text}</button>)}
   </div>
 );
 
@@ -1157,7 +1158,7 @@ function TitleList({ view, me, titles, names }) {
 }
 
 export {
-  Medal, TierUp, TitleList, TossRow, TossLayer, Coin,
+  Medal, TierUp, TitleList, PersonSheet, TossRow, TossLayer, Coin,
   accountMode, readProfile,
   box, local, session, cleanUser, USER_OK, PASS_MIN, hex, hashPass, CLOUD, Cloud, Accounts, slot, own, PHOTO_FILE_MAX, PHOTO_SIDE, PHOTO_CHARS,
   cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, MUSIC_SRC, GAME_TRACKS, trackUrl, PREFS, Music, Sound, buzz, SKIN, AVATARS, HAIR, MOUTH, HEAD,
