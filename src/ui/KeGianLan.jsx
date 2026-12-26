@@ -9,7 +9,7 @@
  */
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pencil, CodeXml, Copy, Crown, Eye, EyeOff, Facebook, KeyRound, Loader2, LogOut, MessageCircle,
-  Play, Plus, Search, Send, Share2, Siren, Sparkles, Trophy, Users, Volume2, VolumeX, WifiOff,
+  Play, Plus, Search, Send, Share2, Siren, Sparkles, Trophy, Users, ScrollText, Volume2, VolumeX, WifiOff, Zap,
 } from "lucide-react";
 
 import { CLOWN, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TALK_GAP, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
@@ -21,13 +21,16 @@ import {
   Medal, TierUp, TitleList, accountMode, readProfile, local, session, cleanUser, USER_OK, PASS_MIN, CLOUD, Cloud, Accounts, own, cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, PREFS, Music,
   Sound, buzz, AVATARS, Face, Hero, CSS, GLASS, FIELD, Btn, IconBtn, ROLE_NAME, OpenSettings, Gear, Screen, People, muteKey, PlayerActions,
   REPORT_REASONS, ReportSheet, Sheet, useCountdown, SecretCard, ROLE_LOOK, RoleTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Chat,
-  Coin, GhostForm, Ranking, Segment, Shop, TossLayer, TossRow,
+  Coin, GhostForm, Ranking, Segment, TossLayer, TossRow,
 } from "./chung.jsx";
 import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
 import { WolfScene } from "./vai.jsx";
 import { Voice } from "./giong.js";
 import { Replay, ReplayButton } from "./xem-lai.jsx";
 import { FriendsSheet, InviteBar, useFriends } from "./BanBe.jsx";
+import { EnterLayer, Shop } from "./cua-hang.jsx";
+import { DailySheet } from "./nhiem-vu.jsx";
+import { QUESTS } from "../game/nhiem-vu.js";
 import { Confetti } from "./chuyen-dong.jsx";
 
 /** Hai game của app. Thêm game thì thêm vào đây và vào ../game/games.js. */
@@ -48,7 +51,7 @@ function SettingsSheet({ onAdmin, onProfile, playing, prefs, setPref, onRules, o
     <Sheet title="Cài đặt" onClose={onClose}>
       <div className="flex flex-col gap-2">
         <button type="button" onClick={onProfile} disabled={playing} className="min-h-[60px] rounded-2xl bg-slate-800 px-3 py-1.5 flex items-center gap-3 text-left disabled:opacity-60">
-          <Face i={mine.photo || mine.avatar} className="w-12 h-12 shrink-0" />
+          <Face i={mine.photo || mine.avatar} worn={mine.worn} className="w-12 h-12 shrink-0" />
           <span className="flex-1 min-w-0"><b className="block">Tài khoản</b><span className="block text-[13px] text-slate-300 truncate">{playing ? "Đổi được khi hết ván" : !mode ? "Đăng nhập hoặc tạo tài khoản" : mode === "user" ? mine.name : `${mine.name}, đang chơi khách`}</span></span>
           {!playing && <ChevronRight className="shrink-0 text-slate-400" />}
         </button>
@@ -134,13 +137,16 @@ const Developer = ({ onClose }) => (
 
 /* ───────────────────────── Các màn hình ───────────────────────── */
 
-function Home({ onCreate, onFind, onRules, onDev, error, clearError }) {
+function Home({ onQuick, onCreate, onFind, onRules, onDev, error, clearError }) {
   return (
     <Screen
       foot={<>
         {error && <Alert onClose={clearError}>{error}</Alert>}
-        <Btn onClick={onCreate}><Plus size={22} />Tạo phòng</Btn>
-        <Btn kind="blue" onClick={onFind}><Search size={22} />Tìm phòng</Btn>
+        <Btn onClick={onQuick}><Zap size={22} className="fill-current" />Chơi nhanh</Btn>
+        <div className="grid grid-cols-2 gap-4">
+          <Btn kind="blue" className="!px-2 whitespace-nowrap" onClick={onCreate}><Plus size={22} />Tạo phòng</Btn>
+          <Btn kind="blue" className="!px-2 whitespace-nowrap" onClick={onFind}><Search size={22} />Tìm phòng</Btn>
+        </div>
         <div className="flex flex-wrap justify-center gap-x-7">
           {[["Cách chơi", BookOpen, onRules], ["Người phát triển", CodeXml, onDev]].map(([label, Icon, open]) => (
             <button key={label} type="button" onClick={open} className="min-h-[44px] font-bold text-slate-200 whitespace-nowrap inline-flex items-center justify-center gap-2"><Icon size={18} className="max-[340px]:hidden" />{label}</button>
@@ -148,7 +154,7 @@ function Home({ onCreate, onFind, onRules, onDev, error, clearError }) {
         </div>
       </>}
     >
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center pt-12">
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center pt-16">
         <h1 className="comic title text-center -rotate-3 text-[clamp(58px,19vw,84px)] max-[340px]:text-[44px] max-[340px]:mt-3 shrink-0" style={{ lineHeight: 1.05 }}><span className="i-w1 inline-block">Kẻ</span> <span className="i-w2 inline-block">Gian</span> <span className="i-w3 inline-block">Lận</span></h1>
         <p className="i-tag text-lg font-semibold text-[#BBD9FA] text-center mt-1 shrink-0">Ai đang nói dối giữa chúng ta?</p>
         <Hero className="w-full flex-1 min-h-[160px] max-h-[380px] mt-2" />
@@ -168,7 +174,7 @@ function useProfile(mode) {
   const long = words(name).length > NAME_WORDS;
   const rude = hasBad(name);
   return {
-    user, rude, name, setName, avatar, photo, setPhoto, long, ok: !!cleanName(name) && !long && !rude,
+    user, rude, name, setName, avatar, photo, worn: start.worn, setPhoto, long, ok: !!cleanName(name) && !long && !rude,
     pick: (i) => { setAvatar(i); setPhoto(""); },
     save: () => {
       if (user) { own.set("name", cleanName(name)); own.set("avatar", avatar); own.set("photo", photo); }
@@ -196,7 +202,7 @@ function ProfileEdit({ me, small }) {
     <>
       {me.user ? (
         <label className="relative mx-auto shrink-0 cursor-pointer active:scale-95 transition-transform">
-          <Face i={me.photo || me.avatar} className={`${small ? "w-28 h-28" : "w-36 h-36"} mx-auto`} />
+          <Face i={me.photo || me.avatar} worn={me.worn} className={`${small ? "w-28 h-28" : "w-36 h-36"} mx-auto`} />
           <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-[#DCEBFC] text-[#0B0B0F] border-2 border-[#0B0B0F] px-3 py-1 text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap">{busy ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}{me.photo ? "Đổi ảnh" : "Tải ảnh lên"}</span>
           <input type="file" id="photo" accept="image/*" onChange={load} disabled={busy} className="sr-only" aria-label="Tải ảnh đại diện, tối đa 10MB" />
         </label>
@@ -413,7 +419,7 @@ function OnlineSetup({ game, mode, onAccount, create, code0, onBack, onCreate, o
       <div className="flex-1 flex flex-col justify-center gap-4">
         {mine ? (
           <button type="button" onClick={onAccount} className="mx-auto max-w-full flex flex-col items-center">
-            <Face i={mine.photo || mine.avatar} className="w-40 h-40" />
+            <Face i={mine.photo || mine.avatar} worn={mine.worn} className="w-40 h-40" />
             <b className="text-2xl mt-2 max-w-full truncate" data-testid="who">{mine.name}</b>
             <span className="min-h-[32px] inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#BBD9FA]"><Pencil size={15} />Sửa tài khoản</span>
           </button>
@@ -421,7 +427,7 @@ function OnlineSetup({ game, mode, onAccount, create, code0, onBack, onCreate, o
           <ProfileEdit me={me} />
           <button type="button" onClick={onAccount} className="min-h-[44px] -my-2 font-bold text-[#BBD9FA]">{Accounts.any() ? "Đăng nhập" : "Tạo tài khoản để dùng ảnh riêng"}</button>
         </>}
-        {create && <Switch id="open-room" label="Hiện trong Tìm phòng" note={open ? "Ai cũng thấy và vào được" : "Chỉ vào được bằng mã"} on={open} onChange={(v) => { setOpen(v); local.set("open", v); }} />}
+        {create && <Switch id="open-room" label="Phòng công khai" note={open ? "Người lạ vào được, kể cả bằng Chơi nhanh" : "Chỉ vào được bằng mã"} on={open} onChange={(v) => { setOpen(v); local.set("open", v); }} />}
       </div>
     </Screen>
   );
@@ -562,6 +568,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
           <span className="flex-1"><span className="block text-[13px] font-semibold text-[#CFE4FC]">{copied || "Mã phòng, chạm để mời"}</span><span className="comic text-[34px] tracking-[.18em]" data-testid="code">{view.code}</span></span>
           {link ? <Share2 /> : <Copy />}
         </button>
+        {s.open && live < kit.min && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="waiting">Ai bấm Chơi nhanh sẽ vào phòng này.</p>}
         <Btn kind="ghost" className="shrink-0 mx-1" onClick={onFriends}><UserPlus size={20} />Mời bạn bè</Btn>
         <div className="shrink-0 flex items-center justify-between gap-3 px-1 -mb-2" data-testid="game">
           <span className="comic text-[30px] leading-tight">{gameName(view)}</span>
@@ -592,7 +599,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
         <Sheet title="Cài đặt ván" onClose={() => setSetup(false)}>
           <div className="flex flex-col gap-2.5">
             <kit.Form s={s} n={n} set={ctl.settings} hint={hint} setHint={setHint} />
-            <Switch id="open-room" label="Hiện trong Tìm phòng" note={s.open ? "Ai cũng thấy và vào được" : "Chỉ vào được bằng mã"} on={s.open} onChange={(open) => ctl.settings({ open })} />
+            <Switch id="open-room" label="Phòng công khai" note={s.open ? "Người lạ vào được, kể cả bằng Chơi nhanh" : "Chỉ vào được bằng mã"} on={s.open} onChange={(open) => ctl.settings({ open })} />
             <Btn className="sticky bottom-0" onClick={() => setSetup(false)}>Xong</Btn>
           </div>
         </Sheet>
@@ -1062,7 +1069,7 @@ function Hall({ onAccount, onClose }) {
               {rows.slice(0, 50).map((x) => (
                 <li key={x.id} className={`${GLASS} pl-2 pr-3 py-1 flex items-center gap-2 ${x.id === me ? "!border-[#F59E0B]" : ""}`}>
                   <span className="w-7 text-center font-extrabold">{place(x) === 1 ? <Trophy size={18} className="text-[#F59E0B] mx-auto" aria-label="Hạng nhất" /> : place(x)}</span>
-                  <Face i={x.id === me ? self.photo || self.avatar : x.avatar} className="w-10 h-10 shrink-0" />
+                  <Face i={x.id === me ? self.photo || self.avatar : x.avatar} worn={x.id === me ? self.worn : undefined} className="w-10 h-10 shrink-0" />
                   <span className="flex-1 min-w-0 leading-tight"><b className="block truncate text-[15px]">{x.id === me ? self.name || x.name : x.name}{x.id === me ? " (bạn)" : ""}</b><span className="block text-[13px] text-slate-300">{TIERS[tierOf(week ? x.total : x.points)][0]}</span></span>
                   <b className="tabular-nums whitespace-nowrap">{by === "points" ? `${x.points} điểm` : `${x.games} ván`}</b>
                 </li>
@@ -1145,7 +1152,7 @@ export default function KeGianLan() {
   // Intro chỉ chạy khi mở game mới: không chạy khi khôi phục ván hoặc vào bằng link mời.
   // Luôn chờ một lần chạm: có chạm mới chắc chắn có tiếng, và intro không diễn mất lúc trang còn chưa hiện ra.
   const [intro, setIntro] = useState(() => (session.get("seat")?.code || linkCode ? null : "gate"));
-  const [screen, setScreen] = useState("home"); // home | pick | create | find | join | room
+  const [screen, setScreen] = useState("home"); // home | quick | pick | create | find | join | room
   const [view, setView] = useState(null);
   const [me, setMe] = useState(null);
   const [secret, setSecret] = useState(NOTHING); // gói riêng của mình: từ khóa, vai
@@ -1190,6 +1197,7 @@ export default function KeGianLan() {
       chat: v.chat.filter((c) => c.sys || !off.includes(c.id)),
       talk: (v.talk || []).filter((c) => !hidden.current.includes(muteKey({ id: c.id, pid: c.pid })) && !blocked.current.includes(c.pid)),
       emotes: v.emotes.filter((x) => !off.includes(x.id)),
+      enters: (v.enters || []).filter((x) => !off.includes(x.id)),
       throws: (v.throws || []).filter((x) => !off.includes(x.by)),
       ghost: v.ghost ? v.ghost.filter((c) => !off.includes(c.id)) : null,
     });
@@ -1207,8 +1215,14 @@ export default function KeGianLan() {
   const flash = (text) => { setToast(text); setTimeout(() => setToast((t) => (t === text ? "" : t)), 4000); };
 
   /* Xu và kho đồ ném. Con số thật ở máy chủ, đây là bản để hiện. */
-  const [purse, setPurse] = useState(null);
-  const [shop, setShop] = useState(false);
+  const [purse, setPurseState] = useState(null);
+  const setPurse = (next) => setPurseState((old) => {
+    const p = typeof next === "function" ? next(old) : next;
+    if (p && p.worn !== undefined && Accounts.who()) own.set("worn", p.worn); // để hồ sơ của mình hiện đúng đồ ngay khi mở game
+    return p;
+  });
+  const [shop, setShop] = useState(""); // gian hàng đang mở: "deo" | "nem"
+  const [daily, setDaily] = useState(false);
   const owner = CLOUD && acct === "user" ? Accounts.who() : "";
   useEffect(() => {
     let live = true;
@@ -1241,6 +1255,7 @@ export default function KeGianLan() {
   }
   const invite = running || (intro && screen === "home") || joining ? null : friends.invites.find((x) => x.code !== view?.code);
   const takeInvite = (x) => {
+    asking.current++; quick.current = 0;
     friends.done(x.id);
     setPals(false); setHall(false); setError("");
     if (link.current) closeRoom();
@@ -1261,7 +1276,7 @@ export default function KeGianLan() {
       api: CLOUD, code, seat, joined,
       who: { name: who.name, avatar: who.avatar },
       on: {
-        welcome: (id) => { setMe(id); setJoining(false); },
+        welcome: (id) => { setMe(id); setJoining(false); quick.current = 0; },
         state: (v, mine) => { setSecret(mine); receive(v); setScreen("room"); },
         photo: (k, data) => { if (cleanPhoto(data)) { Photos.set(k, data); if (raw.current) receive(raw.current); } },
         score: (s) => {
@@ -1270,10 +1285,17 @@ export default function KeGianLan() {
           const after = tierOf(s.points);
           if (after > before) setTierUp({ game: s.game, name: TIERS[after][0] });
           if (Number.isInteger(s.coins)) setPurse((p) => p && { ...p, coins: s.coins });
-          if (s.got > 0) flash(`Bạn được ${s.got} xu`);
+          const done = (s.quests || []).filter((k) => QUESTS[k]);
+          const sum = (s.got || 0) + done.reduce((n, k) => n + QUESTS[k].coins, 0);
+          if (sum > 0) flash(`${done.length ? `Xong ${done.length > 1 ? `${done.length} nhiệm vụ` : "nhiệm vụ"}, bạn` : "Bạn"} được ${sum} xu`);
         },
         offline: setOffline,
-        reject: (why, gone) => { closeRoom(); setError(why); setScreen(joined && gone ? "home" : "join"); },
+        reject: (why, gone) => {
+          skip.current.push(code);
+          closeRoom();
+          // Chơi nhanh mà phòng vừa kín hoặc vừa đóng: tìm phòng khác, vài lần rồi mới báo.
+          if (quick.current > 0) { findQuick(quick.current - 1); return; } setError(why); setScreen(joined && gone ? "home" : "join");
+        },
         build: upgrade,
       },
     });
@@ -1285,6 +1307,22 @@ export default function KeGianLan() {
     session.del("seat");
     setView(null); setSecret(NOTHING); setMe(null); setOffline(false); setJoining(false);
   };
+  /* Chơi nhanh. quick: còn thử lại được mấy lần, 0 là không phải đang Chơi nhanh. skip: các phòng vừa rời hoặc vào hụt, không xếp lại vào đó. */
+  const quick = useRef(0);
+  const skip = useRef([]);
+  const asking = useRef(0); // bấm Quay lại giữa chừng thì bỏ câu trả lời cũ
+  const findQuick = async (tries = 3) => {
+    const no = ++asking.current;
+    quick.current = tries;
+    try {
+      if (tries < 1) throw new FriendlyError("Chưa vào được phòng nào. Hãy thử lại.");
+      const { code } = await Cloud.call("POST", "/quick", { skip: skip.current.slice(-20) });
+      if (no === asking.current) joinRoom(readProfile(), code);
+    } catch (e) { if (no === asking.current) { quick.current = 0; setError(e.message); setScreen("home"); } }
+  };
+  const stopQuick = () => { asking.current++; quick.current = 0; closeRoom(); setScreen("home"); };
+  // Lần đầu phải chọn tài khoản hay chơi khách trước đã, chọn xong thì tìm phòng luôn.
+  useEffect(() => { if (screen === "quick" && acct && !editing) findQuick(); }, [screen, acct, !!editing]); // eslint-disable-line react-hooks/exhaustive-deps
   const createRoom = async (who) => {
     setError("");
     setJoining(true);
@@ -1298,6 +1336,7 @@ export default function KeGianLan() {
   const leave = (end) => {
     setLeaving(false);
     if (end === "end") link.current?.act("CLOSE");
+    if (raw.current) skip.current.push(raw.current.code);
     closeRoom();
     setScreen("home");
   };
@@ -1449,15 +1488,31 @@ export default function KeGianLan() {
   people.toss = screen === "room" && tossable(phase, mine) ? (to, k) => ctl.act("THROW", { to, k }) : null;
   people.tossable = (p) => tossable(phase, p);
   people.purse = mine?.pid && owner ? purse : null; // vào phòng bằng tài khoản thì mới dùng được kho
-  people.shop = CLOUD ? () => setShop(true) : null;
+  people.shop = CLOUD ? (tab) => setShop(tab) : null;
+  // Vừa mua, đeo hoặc tháo đồ lúc đang ngồi trong phòng: báo cho cả phòng khi không có ván đang chạy.
+  const wears = typeof mine?.avatar === "string" ? mine.avatar.split(":")[2] || "" : "";
+  const told = useRef(null);
+  useEffect(() => {
+    if (!link.current || !mine?.pid || !owner || purse?.worn === undefined || (phase !== "LOBBY" && phase !== "END_GAME")) return;
+    if (wears === purse.worn) { told.current = null; return; }
+    if (told.current === purse.worn) return; // đã báo rồi, đang đợi máy chủ
+    told.current = purse.worn;
+    const who = readProfile();
+    link.current.update({ name: who.name, avatar: who.avatar });
+  }, [purse?.worn, wears, phase]); // eslint-disable-line react-hooks/exhaustive-deps
   const askLeave = () => (view?.phase === "LOBBY" && view.players.length < 2 ? leave() : setLeaving(true));
   const common = { view, me, mine, word, clown, ctl, isHost, onLeave: askLeave };
 
   let body = null;
   if (screen === "find") body = <FindRoom onBack={() => setScreen("home")} onPick={(c) => { setError(""); setPicked(c); setScreen("join"); }} />;
-  else if (screen === "home") body = <Home onCreate={() => online("pick")} onFind={() => online("find")} onRules={() => setRules(true)} onDev={() => setDev(true)} error={error} clearError={() => setError("")} />;
+  else if (screen === "home") body = <Home onQuick={() => online("quick")} onCreate={() => online("pick")} onFind={() => online("find")} onRules={() => setRules(true)} onDev={() => setDev(true)} error={error} clearError={() => setError("")} />;
   else if (screen === "pick") body = <Screen top={<TopBar onBack={() => setScreen("home")} title="Chọn game" />}><GamePicker onPick={(key) => { setGame(key); setScreen("create"); }} /></Screen>;
-  else if (["create", "join"].includes(screen) && !acct) body = <AccountGate onBack={() => setScreen(screen === "create" ? "pick" : "home")} onCreate={() => setEditing("register")} onLogin={() => setEditing("login")} onGuest={() => { local.set("acct", "guest"); setAcct("guest"); }} />;
+  else if (screen === "quick" && acct) body = (
+    <Screen top={<TopBar onBack={stopQuick} title="Chơi nhanh" />} center>
+      <div className="text-center" role="status"><Face i={10} className="w-36 h-36 mx-auto bob" /><p className="comic text-3xl mt-4">Đang tìm phòng…</p><Loader2 className="animate-spin mx-auto mt-4 text-[#F59E0B]" size={34} /></div>
+    </Screen>
+  );
+  else if (["create", "join", "quick"].includes(screen) && !acct) body = <AccountGate onBack={() => setScreen(screen === "create" ? "pick" : "home")} onCreate={() => setEditing("register")} onLogin={() => setEditing("login")} onGuest={() => { local.set("acct", "guest"); setAcct("guest"); }} />;
   else if (["create", "join"].includes(screen)) body = <OnlineSetup game={game} mode={acct} onAccount={openAccount} key={screen} create={screen !== "join"} code0={picked || linkCode} onBack={() => { if (joining) closeRoom(); setError(""); setScreen(screen === "join" && picked ? "find" : screen === "create" ? "pick" : "home"); setPicked(""); }} onCreate={createRoom} onJoin={joinRoom} error={error} clearError={() => setError("")} joining={joining} />;
   else if (!view) body = null;
   else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} onFriends={() => online(() => setPals(true))} />;
@@ -1482,19 +1537,22 @@ export default function KeGianLan() {
       {intro && screen === "home" && <Intro step={intro} zoom={prefs.big ? 1.14 : 1} onStart={runIntro} onEnd={() => setIntro(null)} />}
       {screen === "home" && <div className="i-gear absolute right-2 z-20" style={{ top: "max(8px,env(safe-area-inset-top))" }}><Gear /></div>}
       {screen === "home" && (
-        <div className="i-gear absolute left-3 right-14 z-20 flex flex-wrap gap-x-3" style={{ top: "max(8px,env(safe-area-inset-top))" }}>
-          {[["Xếp hạng", Trophy, () => setHall(true)], ["Bạn bè", Users, () => setPals(true)], ["Cửa hàng", Coin, () => setShop(true)]].map(([label, Icon, open]) => (
-            <button key={label} type="button" onClick={() => { Sound.unlock(); Sound.tap(); online(open); }} className="min-h-[44px] inline-flex items-center gap-1.5 text-[14px] font-bold text-slate-200 whitespace-nowrap">
-              <Icon size={20} className="text-[#F59E0B]" /><span className="max-[340px]:sr-only">{label}</span>
-              {Icon === Users && friends.asks > 0 && <span className="min-w-[20px] h-5 px-1 rounded-full bg-[#EF4444] text-white text-[12px] leading-5 text-center" data-testid="asks" aria-label={`${friends.asks} lời mời kết bạn`}>{friends.asks}</span>}
+        <div className="i-gear absolute left-2 right-14 z-20 flex gap-x-1" style={{ top: "max(8px,env(safe-area-inset-top))" }}>
+          {[["Xếp hạng", Trophy, () => setHall(true)], ["Bạn bè", Users, () => setPals(true)], ["Nhiệm vụ", ScrollText, () => setDaily(true)], ["Cửa hàng", Coin, () => setShop("deo")]].map(([label, Icon, open]) => (
+            <button key={label} type="button" onClick={() => { Sound.unlock(); Sound.tap(); online(open); }} className="relative flex-1 max-w-[72px] min-h-[48px] flex flex-col items-center justify-center gap-1 text-[12px] font-bold text-slate-200 whitespace-nowrap">
+              <Icon size={24} className="text-[#F59E0B]" />{label}
+              {Icon === ScrollText && purse?.checkin && <span className="absolute top-0 right-[calc(50%-20px)] w-3 h-3 rounded-full bg-[#EF4444] border-2 border-[#090D16]" data-testid="checkin-dot" aria-label="Chưa điểm danh hôm nay" />}
+              {Icon === Users && friends.asks > 0 && <span className="absolute -top-1 right-[calc(50%-26px)] min-w-[20px] h-5 px-1 rounded-full bg-[#EF4444] text-white text-[12px] leading-5 text-center" data-testid="asks" aria-label={`${friends.asks} lời mời kết bạn`}>{friends.asks}</span>}
             </button>
           ))}
         </div>
       )}
       {screen === "room" && view && <TossLayer key={`${view.rid}|${view.gid}|${phase}`} view={view} me={me} />}
+      {screen === "room" && view?.phase === "LOBBY" && <EnterLayer key={view.rid} view={view} me={me} />}
       {invite && <InviteBar x={invite} game={gameName({ game: invite.game })} leaving={screen === "room"} onTake={() => takeInvite(invite)} onSkip={() => friends.done(invite.id)} />}
       {pals && <FriendsSheet friends={friends} user={acct === "user" ? Accounts.who() : ""} room={screen === "room" && phase === "LOBBY" ? view : null} onAccount={() => { setPals(false); openAccount(); }} onClose={() => setPals(false)} />}
-      {shop && <Shop user={owner} purse={purse} setPurse={setPurse} onAccount={() => { setShop(false); openAccount(); }} onClose={() => setShop(false)} />}
+      {shop && <Shop start={shop} user={owner} purse={purse} setPurse={setPurse} onDaily={screen === "home" ? () => { setShop(""); setDaily(true); } : null} onAccount={() => { setShop(""); openAccount(); }} onClose={() => setShop("")} />}
+      {daily && <DailySheet user={owner} onCoins={(coins, checked) => setPurse((p) => p && { ...p, coins, checkin: !checked })} onAccount={() => { setDaily(false); openAccount(); }} onClose={() => setDaily(false)} />}
       {hall && <Hall onAccount={() => { setHall(false); openAccount(); }} onClose={() => setHall(false)} />}
       {view?.busy && (
         <div className="absolute inset-0 z-30 bg-[#090D16]/90 grid place-items-center text-center p-6" role="status">

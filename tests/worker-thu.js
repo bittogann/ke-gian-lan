@@ -16,4 +16,12 @@ const AI = {
   },
 };
 export class Room extends RealRoom { constructor(ctx, env) { super(ctx, { ...env, AI }); } }
-export default worker;
+/** Chỉ có ở máy chủ thử: đặt số xu cho một tài khoản, để thử mua đồ mà không phải chơi hàng chục ván. */
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    if (url.pathname !== "/api/thu/xu") return worker.fetch(req, env, ctx);
+    const r = await env.DB.prepare("UPDATE users SET coins = ? WHERE user = ? RETURNING coins").bind(Number(url.searchParams.get("n")), url.searchParams.get("user")).all();
+    return Response.json(r.results);
+  },
+};

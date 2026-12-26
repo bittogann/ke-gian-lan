@@ -51,12 +51,12 @@ class GameEngine extends Table {
       game: this.kind, rid: g.rid, gid: g.gid, code: g.code, wave: g.wave, waveIn: g.waveIn, clues: g.clues, chat: g.chat, phase: g.phase, round: g.round, topic: g.phase === "LOBBY" ? "" : g.topic,
       settings: { cheats: g.settings.cheats, minutes: g.settings.minutes, voteSec: g.settings.voteSec, waves: g.settings.waves, open: !!g.settings.open, white: !!g.settings.white, clown: !!g.settings.clown },
       white: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "white"), // chỉ cho biết ván có Mũ Trắng, không cho biết là ai
-      emotes: this.freshEmotes(), throws: this.freshThrows(), talk: this.lobbyTalk(),
+      emotes: this.freshEmotes(), throws: this.freshThrows(), talk: this.lobbyTalk(), enters: this.freshEnters(),
       games: g.games || 0, // số ván đã xong từ khi mở phòng hoặc từ lần chơi lại từ 0
       clown: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "clown"),
       asker: g.phase === "COMEBACK" ? g.asker : null,
       players: g.players.map((p) => ({
-        id: p.id, pid: p.pid || "", name: p.name, avatar: p.photo ? `${p.avatar}:${p.photo}` : p.avatar, host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive,
+        id: p.id, pid: p.pid || "", name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive,
         ready: p.ready, voted: g.phase === "VOTING" && g.votes[p.id] !== undefined,
         votes: g.phase === "VOTING" ? Object.values(g.votes).filter((v) => v === p.id).length : 0, score: p.score, wins: p.wins || 0, rank: this.rank(p), up: over && p.was ? p.was - this.rank(p) : 0,
         role: p.inGame && (over || p.revealed) ? p.role : null, gain: over ? p.gain : 0, won: over && !!p.won,

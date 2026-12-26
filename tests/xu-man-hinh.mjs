@@ -9,7 +9,7 @@ const open = (p, name) => p.getByRole("button", { name: `Xem ${name}`, exact: tr
 const close = (p) => p.getByRole("button", { name: "Đóng", exact: true }).last().click();
 const button = (p, k) => p.locator(`[data-toss=${k}]`);
 try {
-  const g = await device(b, url, "Khách", { width: 360, height: 740 }); await g.getByRole("button", { name: "Tạo phòng" }).waitFor(); await nap(1200); await snap(g, "nha"); await tap(g, "Cửa hàng"); await g.getByText("Có tài khoản thì").waitFor(); ok(!(await g.getByRole("button", { name: /^Mua/ }).count()), "khách xem được hàng, được mời tạo tài khoản"); await snap(g, "khach"); await g.context().close();
+  const g = await device(b, url, "Khách", { width: 360, height: 740 }); await g.getByRole("button", { name: "Tạo phòng" }).waitFor(); await nap(1200); await snap(g, "nha"); await tap(g, "Cửa hàng"); await tap(g, "Đồ ném"); await g.getByText("Có tài khoản thì").waitFor(); ok(!(await g.getByRole("button", { name: /^Mua/ }).count()), "khách xem được hàng, được mời tạo tài khoản"); await snap(g, "khach"); await g.context().close();
   const [h, a, x] = await room(b, url, ["An", "Bình"], { account: true });
   await open(h, "An"); await button(h, "tomato").getByText("5").waitFor(); ok(!(await button(h, "water").count()), "bảng chỉ hiện món đang có, kèm số lượng");
   await snap(h, "bang"); await tap(h, "Mua thêm"); await h.getByTestId("coins").getByText("30 xu").waitFor(); await snap(h, "cua-hang");

@@ -3,6 +3,7 @@
  * Chỉ dành cho người có tài khoản. Người lạ chỉ gửi được lời xin kết bạn; mọi thứ khác cần cả hai bên đồng ý.
  */
 import { gameOf } from "../game/games.js";
+import { LOOK } from "./data.js";
 
 const ASK = 0;
 const FRIEND = 1;
@@ -25,6 +26,12 @@ async function markSeen(db, code, here, gone) {
     ...gone.map((uid) => db.prepare("UPDATE seen SET until = ?, room = '' WHERE uid = ? AND room = ?").bind(now + WRITE_MS, uid, code)),
   ];
   if (jobs.length) await db.batch(jobs);
+}
+
+/** Trong số các tài khoản này có ai chặn uid, hoặc bị uid chặn không. */
+async function blockedAmong(db, uid, ids) {
+  if (!ids.length) return false;
+  return !!(await db.prepare("SELECT 1 AS x FROM friends WHERE state = 2 AND ((a = ?1 AND b IN (SELECT value FROM json_each(?2))) OR (b = ?1 AND a IN (SELECT value FROM json_each(?2)))) LIMIT 1").bind(uid, JSON.stringify(ids)).first());
 }
 
 const dropUser = (db, uid) => [
@@ -64,9 +71,9 @@ function friendRoutes({ Bad, say, need, limit, roomOf }) {
       need(me);
       const now = Date.now();
       const [out, asks] = await db.batch([
-        db.prepare(`SELECT f.state, u.id, u.name, u.avatar, u.points, CASE WHEN f.state = 1 AND s.until > ?2 THEN CASE WHEN s.room <> '' THEN 'room' ELSE 'on' END ELSE '' END AS live
+        db.prepare(`SELECT f.state, u.id, u.name, ${LOOK("u")}, u.points, CASE WHEN f.state = 1 AND s.until > ?2 THEN CASE WHEN s.room <> '' THEN 'room' ELSE 'on' END ELSE '' END AS live
           FROM friends f JOIN users u ON u.id = f.b LEFT JOIN seen s ON s.uid = f.b WHERE f.a = ?1 ORDER BY live = '', u.name LIMIT 400`).bind(me.id, now),
-        db.prepare("SELECT u.id, u.name, u.avatar, u.points FROM friends f JOIN users u ON u.id = f.a WHERE f.b = ? AND f.state = 0 AND u.banned < ? ORDER BY f.at DESC LIMIT 50").bind(me.id, now),
+        db.prepare(`SELECT u.id, u.name, ${LOOK("u")}, u.points FROM friends f JOIN users u ON u.id = f.a WHERE f.b = ? AND f.state = 0 AND u.banned < ? ORDER BY f.at DESC LIMIT 50`).bind(me.id, now),
       ]);
       const pick = (...states) => out.results.filter((r) => states.includes(r.state)).map(({ state, live, ...u }) => (state === FRIEND ? { ...u, live } : u));
       return say(200, { friends: pick(FRIEND), asks: asks.results, sent: pick(ASK, TURNED_DOWN), blocked: pick(BLOCK) });
@@ -78,7 +85,7 @@ function friendRoutes({ Bad, say, need, limit, roomOf }) {
       const [, inv, asks, any] = await db.batch([
         db.prepare(`INSERT INTO seen (uid, until) VALUES (?1, ?2) ON CONFLICT (uid) DO UPDATE SET until = ?2, room = ''
           WHERE seen.until < ?3 OR (seen.room = '' AND seen.until < ?2 - ${WRITE_MS})`).bind(me.id, now + HOME_MS, now),
-        db.prepare(`SELECT i.by_uid AS id, i.code, i.game, i.at, u.name, u.avatar FROM invites i JOIN friends f ON f.a = i.uid AND f.b = i.by_uid AND f.state = 1
+        db.prepare(`SELECT i.by_uid AS id, i.code, i.game, i.at, u.name, ${LOOK("u")} FROM invites i JOIN friends f ON f.a = i.uid AND f.b = i.by_uid AND f.state = 1
           JOIN users u ON u.id = i.by_uid WHERE i.uid = ? AND i.at > ? AND u.banned < ? ORDER BY i.at DESC LIMIT 5`).bind(me.id, now - INVITE_MS, now),
         db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM friends WHERE b = ? AND state = 0 LIMIT 50)").bind(me.id),
         db.prepare("SELECT 1 AS x FROM friends WHERE b = ? AND state = 1 LIMIT 1").bind(me.id),
@@ -159,4 +166,4 @@ function friendRoutes({ Bad, say, need, limit, roomOf }) {
   };
 }
 
-export { dropUser, friendRoutes, markSeen, tidyFriends };
+export { blockedAmong, dropUser, friendRoutes, markSeen, tidyFriends };

@@ -22,6 +22,8 @@ Hai game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
+- **Thêm đồ trang trí** (mũ, kính, khung, hiệu ứng vào phòng) hoặc đổi giá: sửa `DECOR` (`src/game/trang-tri.js`), vẽ hình cùng tên trong `src/ui/trang-tri.jsx`. Món đã bán ra thì đừng đổi tên hay bỏ.
+- **Thêm nhiệm vụ ngày**, đổi xu điểm danh: `QUESTS`, `POOLS` và `STREAK` trong `src/game/nhiem-vu.js`. Tiến độ chỉ cộng khi hết ván, đừng hiện giữa ván vì sẽ lộ vai.
 - **Thêm game thứ ba:** viết một lớp kế thừa `Table`, ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
 
 Chat ở phòng chờ là danh sách riêng (`talk` trong `table.js`, `LobbyChat` trong `KeGianLan.jsx`): chỉ gửi đi lúc ở phòng chờ, giữ 60 tin gần nhất, mất khi phòng đóng.
@@ -95,7 +97,13 @@ Bảng tuần đổi lúc 0 giờ thứ Hai giờ Việt Nam, không cần hẹn
 
 ## Xu và cửa hàng
 
-Xu chỉ có được khi chơi và chỉ mua đồ ném, không liên quan tiền thật, không ảnh hưởng điểm và bậc. Mức xu mỗi ván, mức tối đa mỗi ngày nằm ở `COINS` trong `src/game/config.js`; mua bán ở `src/online/shop.js`; trừ kho khi ném ở việc `pay` trong `src/game/jobs.js`; cộng xu cùng lúc với điểm trong `award()` (`src/online/data.js`).
+Xu có được khi chơi, điểm danh và làm nhiệm vụ, chỉ để mua đồ ném và đồ trang trí, không liên quan tiền thật, không ảnh hưởng điểm và bậc. Mức xu mỗi ván, mức tối đa mỗi ngày nằm ở `COINS` trong `src/game/config.js`; mua bán ở `src/online/shop.js`; trừ kho khi ném ở việc `pay` trong `src/game/jobs.js`; cộng xu cùng lúc với điểm trong `award()` (`src/online/data.js`).
+
+Xu điểm danh và nhiệm vụ không tính vào mức tối đa mỗi ngày của xu chơi ván. Đồ trang trí nằm chung bảng `items`, đang đeo món nào thì ghi ở cột `worn` của `users`. Màn hình cửa hàng ở `src/ui/cua-hang.jsx`, bảng Nhiệm vụ ở `src/ui/nhiem-vu.jsx` và `src/online/nhiem-vu.js`.
+
+## Chơi nhanh
+
+`src/online/choi-nhanh.js` đưa người bấm vào phòng công khai đang chờ và đông người nhất. Không có phòng nào thì mở một phòng Gián Điệp công khai để người bấm sau vào cùng. Phòng riêng, phòng đang chơi, phòng đã đầy, phòng có người đã chặn nhau và phòng vừa rời đều bị bỏ qua.
 
 ## Giới hạn gói miễn phí của Cloudflare (xem ngày 25/12/2026)
 

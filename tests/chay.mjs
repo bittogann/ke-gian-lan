@@ -14,7 +14,7 @@ const run = (f) => new Promise((done) => {
   p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { out += d; });
   p.on("exit", (c) => { console.log(`\n${c ? "✗" : "✓"} ${f}\n${c ? out : out.trim().split("\n").at(-1)}`); done(c); });
 });
-const codes = [...await Promise.all(["luat", "ma-soi", "cam-xuc", "phong", "tai-khoan", "ban-be", "xu"].map(run)), ...await Promise.all(["choi", "tai-khoan-man-hinh"].map(run)), ...await Promise.all(["ma-soi-man-hinh", "ban-be-man-hinh"].map(run)), ...await Promise.all(["cam-xuc-man-hinh", "cam-xuc-gian-diep", "xu-man-hinh", "chat-sanh"].map(run)), await run("cap-nhat")];
+const codes = [...await Promise.all(["luat", "ma-soi", "cam-xuc", "phong", "tai-khoan", "ban-be", "xu", "nhiem-vu"].map(run)), ...await Promise.all(["choi", "tai-khoan-man-hinh"].map(run)), ...await Promise.all(["ma-soi-man-hinh", "ban-be-man-hinh"].map(run)), ...await Promise.all(["cam-xuc-man-hinh", "cam-xuc-gian-diep", "xu-man-hinh", "chat-sanh"].map(run)), await run("choi-nhanh"), await run("trang-tri-man-hinh"), await run("cap-nhat")];
 await srv.stop(); rmSync(data, { recursive: true, force: true });
 const n = codes.filter(Boolean).length;
 console.log(n ? `\n${n} bài hỏng` : "\nTất cả đều đạt");

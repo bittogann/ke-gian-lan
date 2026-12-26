@@ -7,9 +7,11 @@ import { hasBad } from "../game/filter.js";
 import { newCode } from "../game/config.js";
 import { BUILD } from "./build.js";
 import { ready } from "./bang.js";
-import { count, log, logError, openRooms, weekOf } from "./data.js";
+import { LOOK, count, dayOf, log, logError, openRooms, weekOf } from "./data.js";
 import { dropUser, friendRoutes, tidyFriends } from "./friends.js";
 import { dropItems, giveGift, shopRoutes } from "./shop.js";
+import { dailyRoutes } from "./nhiem-vu.js";
+import { quickRoutes } from "./choi-nhanh.js";
 
 export { Room } from "./room.js";
 
@@ -31,7 +33,7 @@ const readName = (v) => { const n = String(v || "").replace(/[\u0000-\u001f\u007
 const readPhoto = (v) => { if (!v) return ""; if (typeof v !== "string" || v.length > 32000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(v)) throw new Bad(400, "Ảnh không hợp lệ."); return v; };
 const readAvatar = (v) => { const n = Math.trunc(Number(v)); return n >= 0 && n < 12 ? n : 0; };
 
-const profile = (u) => ({ id: u.id, user: u.user, name: u.name, avatar: u.avatar, photo: u.photo, points: u.points, games: u.games, wins: u.wins, admin: !!u.admin });
+const profile = (u) => ({ id: u.id, user: u.user, name: u.name, avatar: u.avatar, photo: u.photo, worn: u.worn, points: u.points, games: u.games, wins: u.wins, admin: !!u.admin });
 const cookie = (token, age) => `kgl=${token}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 
 const FOREVER = 9e15;
@@ -40,7 +42,7 @@ const bannedText = (t) => (t >= FOREVER ? "Tài khoản này đã bị khóa." :
 /** Đếm một lần thử. Vượt mức thì chặn tới khi hết hạn. */
 async function limit(db, key, max, ms) {
   const n = await count(db, key, ms);
-  if (n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng", k: "xin kết bạn", m: "mời bạn" }[key[0]]).run();
+  if (n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng", k: "xin kết bạn", m: "mời bạn", q: "chơi nhanh" }[key[0]]).run();
   if (n > max) throw new Bad(429, "Thử quá nhiều lần. Hãy đợi ít phút rồi làm lại.");
 }
 
@@ -154,7 +156,7 @@ const routes = {
   async "GET /api/top"({ db, me, url }) {
     const by = url.searchParams.get("by") === "games" ? "games" : "points";
     if (url.searchParams.get("in") === "week") return say(200, await weekTop(db, me, by));
-    const { results } = await db.prepare(`SELECT id, name, avatar, points, games, wins FROM users WHERE games > 0 ORDER BY ${by} DESC, wins DESC LIMIT 50`).all();
+    const { results } = await db.prepare(`SELECT id, name, ${LOOK("users")}, points, games, wins FROM users WHERE games > 0 ORDER BY ${by} DESC, wins DESC LIMIT 50`).all();
     let place = 0;
     if (me?.games) place = 1 + (await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM users WHERE ${by} > ? LIMIT 999)`).bind(me[by]).first()).n;
     return say(200, { rows: results, me: me ? { ...profile(me), photo: "", place } : null });
@@ -248,7 +250,7 @@ const routes = {
 /** Bảng của tuần này, bắt đầu lại từ 0 mỗi thứ Hai, kèm người đứng đầu tuần trước. */
 async function weekTop(db, me, by) {
   const week = weekOf(Date.now());
-  const board = (w, n) => db.prepare(`SELECT u.id, u.name, u.avatar, u.points AS total, w.points, w.games, w.wins FROM weeks w JOIN users u ON u.id = w.uid
+  const board = (w, n) => db.prepare(`SELECT u.id, u.name, ${LOOK("u")}, u.points AS total, w.points, w.games, w.wins FROM weeks w JOIN users u ON u.id = w.uid
     WHERE w.week = ? ORDER BY w.${by} DESC, w.wins DESC LIMIT ${n}`).bind(w);
   const [rows, last, own] = await db.batch([board(week, 50), board(week - 1, 1), db.prepare("SELECT points, games, wins FROM weeks WHERE week = ? AND uid = ?").bind(week, me?.id || "")]);
   const mine = own.results[0];
@@ -268,6 +270,7 @@ async function tidy(db) {
     db.prepare("DELETE FROM rooms WHERE at < ?").bind(now - DAY),
     db.prepare("DELETE FROM logs WHERE at < ?").bind(now - 90 * DAY),
     db.prepare("DELETE FROM weeks WHERE week < ?").bind(weekOf(now) - 8),
+    db.prepare("DELETE FROM quests WHERE day < ?").bind(dayOf(now) - 7),
     ...tidyFriends(db, now),
     db.prepare("DELETE FROM flags WHERE done = 1 AND closed_at < ?").bind(now - 180 * DAY),
   ]);
@@ -281,7 +284,7 @@ const roomOf = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code), { locati
 const maskIp = async (req) => (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
 const need = (me) => { if (!me) throw new Bad(401, "Bạn cần đăng nhập lại."); return me; };
 
-Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need }));
+Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need }), dailyRoutes({ Bad, say, need }), quickRoutes({ Bad, say, limit, roomOf }));
 
 export default {
   async fetch(req, env, ctx) {

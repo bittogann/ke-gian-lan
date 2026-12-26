@@ -179,6 +179,14 @@ export class Room extends DurableObject {
     if (!this.r || !uid || !g.players.some((p) => p.pid === uid && p.connected)) return null;
     return { game: this.game.kind, full: g.players.length >= MAX_PLAYERS };
   }
+  /** Chơi nhanh hỏi: phòng này có đang chờ người và nhận được tài khoản uid không. Trả về các tài khoản đang ngồi, hoặc null. */
+  async waiting(uid) {
+    const { r, game } = this;
+    if (!r || !game.waiting() || (uid && r.kicked.includes(uid))) return null;
+    const here = game.g.players.filter((p) => p.connected);
+    if (r.used && !here.length) return null;
+    return { pids: here.map((p) => p.pid).filter(Boolean) };
+  }
   /** Lối vào từ worker, đã kiểm tra nguồn và tài khoản. */
   async fetch(req) {
     const [client, server] = Object.values(new WebSocketPair());
@@ -219,7 +227,7 @@ export class Room extends DurableObject {
   /** Người có tài khoản: tên và ảnh lấy từ cơ sở dữ liệu, không tin máy gửi lên. Khách chỉ có tên và nhân vật. */
   async identify(uid, m) {
     const u = uid ? await profileOf(this.env.DB, uid).catch(() => null) : null;
-    if (u) return { pid: u.id, name: u.name, avatar: u.avatar, photo: u.photo ? `${u.id.slice(0, 8)}${(await seal(u.photo)).slice(0, 8)}` : "", data: u.photo };
+    if (u) return { pid: u.id, name: u.name, avatar: u.avatar, worn: u.worn, photo: u.photo ? `${u.id.slice(0, 8)}${(await seal(u.photo)).slice(0, 8)}` : "", data: u.photo };
     return { pid: "", name: String(m.name || "").slice(0, 60), avatar: m.avatar, photo: "" };
   }
   async hello(ws, m) {

@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { COINS, HAVE_MAX, START_COINS, TOSSES } from "../src/game/config.js";
+import { QUESTS } from "../src/game/nhiem-vu.js";
 import { award } from "../src/online/data.js";
 import { PAIR, api, nap, play, table } from "./phong.mjs";
 
@@ -70,7 +71,7 @@ if (COUNT) {
   const beat = setInterval(() => t2.all.forEach((x) => { try { x.ws.send("ping"); } catch { /* đã đóng */ } }), 10e3); // im lặng 45 giây là máy chủ coi như rớt mạng
   await nap(45e3); t2.all.find((x) => x.id === c.v.order[c.v.turn])?.act("END_TURN", "ngọt"); await nap(46e3);
   await play(t2.all); await d.until((x) => x.last("SCORE")); await c.until((x) => x.last("SCORE")); clearInterval(beat); const m = c.last("SCORE") || {};
-  ok(m.got >= COINS.play && m.coins === before + m.got && (await shop(A)).coins === m.coins, `ván thật đủ dài: nhận ${m.got} xu`);
+  ok(m.got >= COINS.play && m.coins === before + m.got + m.quests.reduce((n, k) => n + QUESTS[k].coins, 0) && (await shop(A)).coins === m.coins, `ván thật đủ dài: nhận ${m.got} xu`);
 }
 ok((await api("POST", "/delete", { key: "2".repeat(64) }, B.cookie)).status === 200, "xóa tài khoản kèm kho đồ");
 console.log(bad ? `HỎNG ${bad}` : "ĐẠT xu và cửa hàng");

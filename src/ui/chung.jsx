@@ -6,10 +6,12 @@ import React, { useId, useState, useEffect, useRef } from "react";
 import { Ban, Flag, AlertTriangle, ArrowLeft, Crown, Eye, EyeOff, Fingerprint, Loader2, Minus, Plus, Send, Settings, Trophy, UserPlus, X,
 } from "lucide-react";
 
-import { CLOWN, EMOTES, cleanName, EMOTE_GAP, COINS, GIFT, START_COINS, TOSSES, TOSS_GAP, WHITE, faceIndex, rnd, shuffle, tellsWord } from "../game/config.js";
+import { CLOWN, EMOTES, cleanName, EMOTE_GAP, TOSSES, TOSS_GAP, WHITE, faceIndex, rnd, shuffle, tellsWord } from "../game/config.js";
 import { MOTION } from "./chuyen-dong.jsx";
+import { FRAME, Glasses, HAT, VAO_CSS, VAO_STILL } from "./trang-tri.jsx";
 import { Coin, SCENE, TOSS_CSS, TOSS_STILL, TossIcon } from "./cam-xuc.jsx";
 import { ROLES } from "../game/wolf-config.js";
+import { readWorn } from "../game/trang-tri.js";
 import { FriendlyError } from "../game/ai.js";
 
 /* ───────────────────────── Tiện ích ───────────────────────── */
@@ -55,10 +57,10 @@ const Cloud = {
   keep(u) {
     local.set("users", { ...Accounts.all(), [u.user]: { cloud: 1 } });
     const put = (k, v) => local.set(`u.${u.user}.${k}`, v);
-    put("name", u.name); put("avatar", u.avatar); put("photo", u.photo); put("pid", u.id); put("admin", !!u.admin);
+    put("name", u.name); put("avatar", u.avatar); put("photo", u.photo); put("pid", u.id); put("worn", u.worn || ""); put("admin", !!u.admin);
     put("stats", { points: u.points, games: u.games, wins: u.wins });
   },
-  forget(user) { ["name", "avatar", "photo", "pid", "stats", "dirty", "admin"].forEach((k) => local.del(`u.${user}.${k}`)); },
+  forget(user) { ["name", "avatar", "photo", "pid", "worn", "stats", "dirty", "admin"].forEach((k) => local.del(`u.${user}.${k}`)); },
   /** Gửi tên và ảnh lên; mất mạng thì nhớ lại để gửi lần sau. */
   push() { const job = Cloud.send(); Cloud.saved = job.catch(() => {}); return job; },
   saved: null, // lần gửi gần nhất, để đợi xong rồi mới báo cho phòng
@@ -166,8 +168,8 @@ async function shrinkPhoto(file) {
 const accountMode = () => { const m = local.get("acct", ""); return m === "user" && !Accounts.who() ? "" : m; };
 const guestName = () => { let n = cleanName(local.get("gname", "")); if (!n) { n = `Khách ${100 + rnd(900)}`; local.set("gname", n); local.set("gavatar", rnd(12)); } return n; };
 const readProfile = (mode = accountMode()) => (mode === "user"
-  ? { name: cleanName(own.get("name", "")), avatar: faceIndex(own.get("avatar", 0)), photo: cleanPhoto(own.get("photo", "")), pid: myPid() }
-  : { name: guestName(), avatar: faceIndex(local.get("gavatar", 0)), photo: "", pid: "" });
+  ? { name: cleanName(own.get("name", "")), avatar: faceIndex(own.get("avatar", 0)), photo: cleanPhoto(own.get("photo", "")), worn: own.get("worn", ""), pid: myPid() }
+  : { name: guestName(), avatar: faceIndex(local.get("gavatar", 0)), photo: "", worn: "", pid: "" });
 
 /* ───────────────────────── Xếp hạng chung ───────────────────────── */
 
@@ -337,6 +339,14 @@ const Sound = {
     o.start(t);
     o.stop(t + dur + 0.03);
   },
+  /** Có người vào phòng chờ. Khớp với các cảnh trong trang-tri.jsx. */
+  enter(k) {
+    this.tone(587, 0, 0.1, "triangle", 0.14); this.tone(880, 0.09, 0.16, "triangle", 0.14);
+    if (k === "vao-phao-giay") { this.hiss(0.3, 0.25, 0.5, 1400); [1047, 1319, 1568].forEach((f, i) => this.tone(f, 0.4 + i * 0.09, 0.14, "triangle", 0.1)); }
+    else if (k === "vao-khoi") this.hiss(0, 0.7, 0.45, 500);
+    else if (k === "vao-set") { this.hiss(0.06, 0.12, 0.8, 2600); this.hiss(0.16, 0.8, 0.5, 260); }
+    else if (k === "vao-tham-do") [523, 523, 659, 784].forEach((f, i) => this.tone(f, 0.2 + i * 0.13, 0.2, "triangle", 0.13));
+  },
   tap() { this.tone(520, 0, 0.05, "triangle", 0.1); },
   radar() { this.tone(1180, 0, 0.35, "sine", 0.16, 820); this.tone(1180, 0.18, 0.3, "sine", 0.05, 820); },
   tick(hot) { this.tone(hot ? 1500 : 1000, 0, 0.04, "square", hot ? 0.09 : 0.05); },
@@ -459,20 +469,43 @@ function Bust({ a, dead, wink, body = true }) {
   );
 }
 
-/** i là số nhân vật, hoặc khóa ảnh trong Photos, hoặc chính ảnh dạng data URI. */
-function Face({ i, dead, className = "" }) {
-  const photo = typeof i === "string" ? cleanPhoto(i) || Photos.get(i.split(":")[1]) : "";
+/**
+ * i là số nhân vật, hoặc chính ảnh dạng data URI, hoặc dòng chữ máy chủ gửi: "3:abc:non-la.kinh-ram" (nhân vật, khóa ảnh trong Photos, đồ đang đeo).
+ * worn: đồ đang đeo, dùng khi i không kèm sẵn (hồ sơ của chính mình, thử đồ trong cửa hàng).
+ */
+function Face({ i, worn, dead, className = "" }) {
+  const own = typeof i === "string" ? cleanPhoto(i) : "";
+  const [, key, wears] = typeof i === "string" && !own ? i.split(":") : [];
+  const photo = own || Photos.get(key);
   const clip = useId();
-  if (!photo) return <svg viewBox="0 -4 100 104" className={className} aria-hidden="true"><Bust a={AVATARS[faceIndex(i)]} dead={dead} /></svg>;
-  return (
-    <svg viewBox="0 -4 100 104" className={className} aria-hidden="true">
-      <clipPath id={clip}><rect x="9" y="7" width="82" height="82" rx="24" /></clipPath>
-      <rect x="4" y="2" width="92" height="92" rx="29" fill="#fff" />
-      <image href={photo} x="9" y="7" width="82" height="82" clipPath={`url(#${clip})`} preserveAspectRatio="xMidYMid slice" style={dead ? { filter: "grayscale(1)" } : undefined} />
-      <rect x="9" y="7" width="82" height="82" rx="24" fill="none" stroke="#0B0B0F" strokeWidth="3" />
-      {dead && <path d="M30 28 L70 68 M70 28 L30 68" stroke="#EF4444" strokeWidth="9" strokeLinecap="round" />}
-    </svg>
-  );
+  const { mu, kinh, khung } = readWorn(worn ?? wears);
+  const hat = HAT[mu];
+  const frame = FRAME[khung];
+  const glasses = kinh && !dead ? <Glasses k={kinh} /> : null; // người đã bị loại thì phải thấy rõ hai mắt gạch chéo
+  let body;
+  if (photo) body = (<>
+    <clipPath id={clip}><rect x="9" y="7" width="82" height="82" rx="24" /></clipPath>
+    <rect x="4" y="2" width="92" height="92" rx="29" fill="#fff" />
+    <image href={photo} x="9" y="7" width="82" height="82" clipPath={`url(#${clip})`} preserveAspectRatio="xMidYMid slice" style={dead ? { filter: "grayscale(1)" } : undefined} />
+    {frame ? frame.art : <rect x="9" y="7" width="82" height="82" rx="24" fill="none" stroke="#0B0B0F" strokeWidth="3" />}
+    {/* Ảnh chụp thường có mắt ở khoảng hai phần năm phía trên. */}
+    {glasses && <g transform="translate(50 42) scale(1.35) translate(-48 -50)">{glasses}</g>}
+    {hat && <g transform="rotate(-7 50 10) translate(0 -17)" data-worn={mu}>{hat.art}</g>}
+    {dead && <path d="M30 28 L70 68 M70 28 L30 68" stroke="#EF4444" strokeWidth="9" strokeLinecap="round" />}
+  </>);
+  else {
+    const a = AVATARS[faceIndex(i)];
+    const bust = <Bust a={kinh ? { ...a, glasses: false } : a} dead={dead} />;
+    // Mũ trùm đầu thì cắt phần tóc phía trên vành mũ, để tóc dựng không đâm xuyên qua.
+    const head = (<>{hat?.cover ? <><clipPath id={`${clip}h`}><rect x="-20" y="27" width="140" height="120" /></clipPath><g clipPath={`url(#${clip}h)`}>{bust}</g></> : bust}{glasses}{hat && <g data-worn={mu}>{hat.art}</g>}</>);
+    body = frame ? (<>
+      <clipPath id={clip}><path d="M13 -40 H87 V65 Q87 85 67 85 H33 Q13 85 13 65 Z" /></clipPath>
+      <rect x="9" y="7" width="82" height="82" rx="24" fill={frame.bg} />{frame.art}
+      <g clipPath={`url(#${clip})`}><g transform={hat ? "translate(9.500 9) scale(.8)" : "translate(9 9) scale(.8)"}>{head}</g></g>
+    </>) : head;
+  }
+  // Có mũ thì thu nhỏ lại một chút để cả mũ vẫn nằm gọn trong ô.
+  return <svg viewBox="0 -4 100 104" className={`${mu || khung ? "overflow-visible" : ""} ${className}`} aria-hidden="true">{hat ? <g transform={frame || photo ? "translate(5 10) scale(.9)" : "translate(8 15) scale(.85)"}>{body}</g> : body}</svg>;
 }
 
 /** Hai nhân vật màn hình chính: gã gian lận giấu mặt nạ và cô thám tử cầm kính lúp. */
@@ -580,7 +613,7 @@ const CSS = `
 .kgl .intro.run .i-shake{animation:ishake .3s 8.44s}@keyframes ishake{20%{transform:translate(-5px,3px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-3px,-2px)}80%{transform:translate(2px,2px)}}
 .kgl .intro.run .i-tag{animation:itag .4s 8.6s both}.kgl .intro.run footer{animation:iup .45s 8.85s both cubic-bezier(.3,1.4,.5,1)}.kgl .intro.run .i-gear{animation:iin .3s 9s both}
 @keyframes itag{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes iup{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:none}}@keyframes iin{from{opacity:0}to{opacity:1}}@keyframes iout{from{opacity:1}to{opacity:0}}
-${MOTION}${TOSS_CSS}@media (prefers-reduced-motion:reduce){${TOSS_STILL}.kgl .intro.run .i-shake,.kgl .intro.run .i-flash{animation:none}.kgl .emos .emo.emo{animation:none!important}.kgl *:not(.intro.run *){animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+${MOTION}${TOSS_CSS}${VAO_CSS}@media (prefers-reduced-motion:reduce){${TOSS_STILL}${VAO_STILL}.kgl .intro.run .i-shake,.kgl .intro.run .i-flash{animation:none}.kgl .emos .emo.emo{animation:none!important}.kgl *:not(.intro.run *){animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 `;
 
 const GLASS = "bg-slate-900/75 backdrop-blur-xl border border-white/10 rounded-2xl";
@@ -670,7 +703,7 @@ function TossRow({ p, onDone }) {
           {price && <span data-testid="left" aria-label={`còn ${people.purse.items[k]} cái`} className="absolute top-0 right-0 min-w-[22px] h-[22px] px-1 rounded-full border-2 border-[#0B0B0F] bg-white text-[#0B0B0F] text-[12px] leading-[18px] tabular-nums">{people.purse.items[k]}</span>}
         </button>
       ))}
-      {people.shop && <button type="button" onClick={() => { Sound.tap(); people.shop(); }} className="w-[64px] py-1 active:scale-90 transition-transform text-[12px] font-bold whitespace-nowrap"><Coin size={48} className="mx-auto mb-1" />Mua thêm</button>}
+      {people.shop && <button type="button" onClick={() => { Sound.tap(); people.shop("nem"); }} className="w-[64px] py-1 active:scale-90 transition-transform text-[12px] font-bold whitespace-nowrap"><Coin size={48} className="mx-auto mb-1" />Mua thêm</button>}
     </div>
   );
 }
@@ -746,47 +779,6 @@ function TossLayer({ view, me }) {
         );
       })}
     </div>
-  );
-}
-
-/** Cửa hàng đồ ném. purse: { coins, items } từ máy chủ; khách thì null. */
-function Shop({ user, purse, setPurse, onAccount, onClose }) {
-  const [busy, setBusy] = useState("");
-  const [fail, setFail] = useState("");
-  const [got, setGot] = useState("");
-  useEffect(() => { if (user) Cloud.call("GET", "/shop").then(setPurse, (e) => setFail(e.message)); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
-  const buy = async (k) => {
-    setBusy(k); setFail("");
-    try { setPurse(await Cloud.call("POST", "/shop/buy", { k })); Sound.open(); setGot(k); } catch (e) { setFail(e.message); }
-    setBusy("");
-  };
-  return (
-    <Sheet title="Cửa hàng" onClose={onClose}>
-      {user ? (
-        <div className="flex items-center gap-3 rounded-2xl bg-[#060A12] border border-white/10 px-3 py-2">
-          <Coin size={44} />
-          <div className="flex-1 min-w-0 leading-tight"><b className="comic text-[30px]" data-testid="coins">{purse ? `${purse.coins} xu` : "…"}</b><p className="text-[13px] text-slate-300">Chơi trọn một ván được {COINS.play} xu, thắng thêm {COINS.win}.</p></div>
-        </div>
-      ) : (
-        <div className="rounded-2xl bg-[#060A12] border border-white/10 p-3 text-center">
-          <p className="mb-3 font-semibold">Có tài khoản thì chơi xong mỗi ván được xu để mua đồ ném. Tặng sẵn {START_COINS} xu và {GIFT.tomato} quả cà chua.</p>
-          <Btn className="w-full" onClick={onAccount}>{Accounts.any() ? "Đăng nhập" : "Tạo tài khoản"}</Btn>
-        </div>
-      )}
-      {fail && <div className="mt-3"><Alert onClose={() => setFail("")}>{fail}</Alert></div>}
-      <ul className="mt-2 divide-y divide-white/10" data-testid="shop">
-        {Object.entries(TOSSES).filter(([, x]) => x.price).map(([k, { name, pack, price }]) => (
-          <li key={k} className="flex items-center gap-3 py-2">
-            <TossIcon k={k} className="w-11 h-11 shrink-0" />
-            <span className="flex-1 min-w-0 leading-tight"><b className="block">{name}</b>{user && <span key={got === k ? purse?.items[k] : 0} className={`inline-block text-[14px] text-slate-300 ${got === k ? "pop" : ""}`} data-testid={`have-${k}`}>Đang có {purse?.items[k] || 0}</span>}</span>
-            {user ? (
-              <Btn kind="blue" disabled={!!busy || !purse || purse.coins < price} onClick={() => buy(k)} aria-label={`Mua ${pack} ${name} giá ${price} xu`} className="!min-h-[44px] !px-3 !text-[15px] whitespace-nowrap mr-1">{busy === k ? <Loader2 size={18} className="animate-spin" /> : <>Mua {pack}<span className="inline-flex items-center gap-1"><Coin size={18} />{price}</span></>}</Btn>
-            ) : <span className="inline-flex items-center gap-1 font-bold whitespace-nowrap">{pack} cái <Coin size={18} />{price}</span>}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-[13px] text-slate-400">Vỗ tay và Nghi ngờ luôn miễn phí. Ván được tính khi có từ 2 tài khoản cùng chơi, kéo dài ít nhất một phút rưỡi và bạn ở lại tới cuối. Mỗi ngày nhận tối đa {COINS.day} xu.</p>
-    </Sheet>
   );
 }
 
@@ -1160,7 +1152,7 @@ function TitleList({ view, me, titles, names }) {
 }
 
 export {
-  Medal, TierUp, TitleList, TossRow, TossLayer, Shop, Coin,
+  Medal, TierUp, TitleList, TossRow, TossLayer, Coin,
   accountMode, readProfile,
   box, local, session, cleanUser, USER_OK, PASS_MIN, hex, hashPass, CLOUD, Cloud, Accounts, slot, own, PHOTO_FILE_MAX, PHOTO_SIDE, PHOTO_CHARS,
   cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, MUSIC_SRC, GAME_TRACKS, trackUrl, PREFS, Music, Sound, buzz, SKIN, AVATARS, HAIR, MOUTH, HEAD,
