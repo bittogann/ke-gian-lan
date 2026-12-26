@@ -11,6 +11,7 @@ Game tiệc tùng online tiếng Việt, gồm ba game: Gián Điệp, Ma Sói v
 | `src/online/` | Nền online: kết nối, phòng, tài khoản, xếp hạng, quản trị | Bình thường không phải đụng tới |
 | `migrations/` | Các bảng dữ liệu | Chỉ thêm tệp mới, không sửa tệp cũ. Máy chủ tự chạy tệp mới |
 | `nhac/` | Nhạc | Thay hoặc thêm tệp mp3 |
+| `icon/` | Icon trên tab và màn hình điện thoại | Thay hình thì giữ nguyên tên và cỡ từng tệp. `icon-512-tron.png` cho máy Android cắt icon thành hình tròn. `manifest.webmanifest` cho game mở toàn màn hình khi thêm vào màn hình chính, hướng dẫn cài ở `src/ui/cai-game.jsx` |
 
 Ba game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 

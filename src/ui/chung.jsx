@@ -13,6 +13,7 @@ import { Coin, SCENE, TOSS_CSS, TOSS_STILL, TossIcon } from "./cam-xuc.jsx";
 import { ROLES } from "../game/wolf-config.js";
 import { readWorn } from "../game/trang-tri.js";
 import { FriendlyError } from "../game/ai.js";
+import { APP } from "./ung-dung.js";
 
 /* ───────────────────────── Tiện ích ───────────────────────── */
 
@@ -25,6 +26,17 @@ const box = (kind) => ({
 });
 const local = box("localStorage");
 const session = box("sessionStorage");
+/**
+ * Chỗ đang ngồi trong phòng, để mở lại trang là về đúng chỗ. Mở từ icon thì điện thoại có thể tắt hẳn game khi chuyển sang ứng dụng khác
+ * và xóa sessionStorage, nên cất ở localStorage, quá SEAT_KEEP không chạm tới thì bỏ.
+ */
+const SEAT_KEEP = 5 * 60000;
+const Seat = !APP ? { get: () => session.get("seat"), set: (s) => session.set("seat", s), del: () => session.del("seat"), touch() {} } : {
+  get: () => { const s = local.get("seat"); return s && Math.abs(Date.now() - s.at) < SEAT_KEEP ? s : null; },
+  set: (s) => local.set("seat", { ...s, at: Date.now() }),
+  del: () => local.del("seat"),
+  touch() { const s = local.get("seat"); if (s) Seat.set(s); },
+};
 
 /* ───────────────────────── Tài khoản: tên đăng nhập và mật khẩu ───────────────────────── */
 
@@ -116,6 +128,14 @@ const Accounts = {
     local.set("users", rest);
     Cloud.forget(user);
     Accounts.leave();
+  },
+  /** iPhone: bản mở từ icon có bộ nhớ riêng, nhưng được chép phiên đăng nhập từ Safari lúc cài. Còn phiên thì vào luôn, khỏi đăng nhập lại. */
+  async adopt() {
+    if (!CLOUD || !APP || local.get("acct", "")) return false;
+    const u = await Cloud.call("GET", "/me").catch(() => null);
+    if (!u?.user || local.get("acct", "")) return false;
+    Accounts.enter(u);
+    return true;
   },
   leave() { local.del("who"); local.set("acct", "guest"); },
   async logout() {
@@ -816,7 +836,7 @@ function ReportSheet({ p, view, onSent, onClose }) {
 
 const Sheet = ({ title, onClose, children }) => (
   <div className="absolute inset-0 z-40 bg-black/70 flex items-end justify-center" onClick={onClose}>
-    <div role="dialog" aria-label={title} className="rise w-full max-w-md max-h-[88%] overflow-y-auto noscroll bg-slate-900 border-t-[3px] border-white rounded-t-3xl p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+    <div role="dialog" aria-label={title} className="rise w-full max-w-md max-h-[88%] overflow-y-auto noscroll bg-slate-900 border-t-[3px] border-white rounded-t-3xl p-5" style={{ paddingBottom: "max(32px,calc(env(safe-area-inset-bottom) + 14px))" }} onClick={(e) => e.stopPropagation()}>
       <div className="flex items-center justify-between mb-3"><h2 className="comic text-2xl">{title}</h2><IconBtn label="Đóng" onClick={onClose}><X /></IconBtn></div>
       {children}
     </div>
@@ -1161,7 +1181,7 @@ function TitleList({ view, me, titles, names }) {
 export {
   Medal, TierUp, TitleList, PersonSheet, TossRow, TossLayer, Coin,
   accountMode, readProfile,
-  box, local, session, cleanUser, USER_OK, PASS_MIN, hex, hashPass, CLOUD, Cloud, Accounts, slot, own, PHOTO_FILE_MAX, PHOTO_SIDE, PHOTO_CHARS,
+  box, local, session, Seat, cleanUser, USER_OK, PASS_MIN, hex, hashPass, CLOUD, Cloud, Accounts, slot, own, PHOTO_FILE_MAX, PHOTO_SIDE, PHOTO_CHARS,
   cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, MUSIC_SRC, GAME_TRACKS, trackUrl, PREFS, Music, Sound, buzz, SKIN, AVATARS, HAIR, MOUTH, HEAD,
   Bust, Face, Hero, CSS, GLASS, FIELD, Btn, IconBtn, ROLE_NAME, OpenSettings, Gear, Screen, People, muteKey, PlayerActions, REPORT_REASONS, ReportSheet,
   Sheet, useCountdown, Ring, SecretCard, ROLE_LOOK, ROLE_TEXT, RoleTag, BotTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Emote, EmoteRain, Chat,

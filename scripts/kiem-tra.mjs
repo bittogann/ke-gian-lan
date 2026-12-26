@@ -16,6 +16,7 @@ const sit = (code, name) => new Promise((done, no) => {
 console.log(`Kiểm tra ${base}`);
 await step("trang game", async () => { const html = await (await fetch(base)).text(); const { build } = await call("GET", "/build"); need(html.includes(`KGL_BUILD="${build}"`), "trang và máy chủ không cùng bản, đợi một phút rồi thử lại"); return `bản ${build}`; });
 await step("nhạc", async () => { need((await fetch(`${base}/nhac/van-1.mp3`, { method: "HEAD" })).ok, "không thấy tệp nhạc"); });
+await step("icon", async () => { for (const f of ["favicon.ico", "icon.svg", "apple-touch-icon.png", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-512-tron.png"]) need((await fetch(`${base}/${f}`, { method: "HEAD" })).ok, `không thấy ${f}`); });
 await step("cơ sở dữ liệu", async () => { await call("GET", "/top"); });
 await step("phòng chơi", async () => {
   const { code } = await call("POST", "/rooms", { settings: { open: false } });

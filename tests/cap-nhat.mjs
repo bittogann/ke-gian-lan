@@ -8,7 +8,7 @@ import { bad, browser, clues, errors, nap, ok, room, serve, start, state, tap, u
 
 const root = process.cwd();
 const dir = mkdtempSync(join(tmpdir(), "kgl-cn-"));
-for (const f of ["src", "tests", "nhac", "migrations", "scripts", "wrangler.jsonc", "package.json", "tailwind.config.cjs"]) cpSync(join(root, f), join(dir, f), { recursive: true });
+for (const f of ["src", "tests", "nhac", "icon", "migrations", "scripts", "wrangler.jsonc", "package.json", "tailwind.config.cjs"]) cpSync(join(root, f), join(dir, f), { recursive: true });
 symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
 const build = () => execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: dir, encoding: "utf8" });
 const edit = (f, a, z) => { const p = join(dir, f); const s = readFileSync(p, "utf8"); if (!s.includes(a)) throw new Error(`không thấy "${a}"`); writeFileSync(p, s.replace(a, z)); };

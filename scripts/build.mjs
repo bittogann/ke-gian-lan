@@ -49,12 +49,15 @@ try {
   const page = (online) => `<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><title>Kẻ Gian Lận</title>
 <meta name="description" content="Game tiệc tùng online tiếng Việt: mỗi người một từ khóa bí mật, tìm ra kẻ cầm từ khác.">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090D16"><meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090D16"><meta name="color-scheme" content="dark">${online ? `
+<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Kẻ Gian Lận">` : ""}
 <style>${css}html,body{height:100%;margin:0;background:#090D16;overflow:hidden}</style></head>
 <body><div id="root"></div><script>window.KGL_MUSIC="nhac/mo-dau.mp3"${online ? `;window.KGL_API="/api";window.KGL_BUILD="${build}"` : ""}</script><script>${js}</script></body></html>`;
   rmSync("public", { recursive: true, force: true });
   mkdirSync("public/nhac", { recursive: true });
   cpSync("nhac", "public/nhac", { recursive: true });
+  cpSync("icon", "public", { recursive: true }); // các tệp icon phải nằm ngay ngoài cùng, trình duyệt tự tìm ở đó
   writeFileSync("public/index.html", page(true));
   writeFileSync("public/_headers", `/*
   X-Content-Type-Options: nosniff

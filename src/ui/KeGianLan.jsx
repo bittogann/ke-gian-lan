@@ -8,7 +8,7 @@
  *   Nền online       ../online/ (thêm tính năng thì không cần đụng tới)
  */
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pencil, Bot as BotIcon, CodeXml, Copy, Crown, Eye, EyeOff, Facebook, KeyRound, Loader2, LogOut, MessageCircle,
+import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pencil, Bot as BotIcon, CodeXml, Copy, Crown, Download, Eye, EyeOff, Facebook, KeyRound, Loader2, LogOut, MessageCircle,
   Play, Plus, Search, Send, Share2, Siren, Sparkles, Trophy, Users, ScrollText, Volume2, VolumeX, WifiOff, Zap,
 } from "lucide-react";
 
@@ -18,7 +18,7 @@ import { hasBad } from "../game/filter.js";
 import { FriendlyError, detectKey, generatePair, generateWords } from "../game/ai.js";
 import { RoomLink, newSeat } from "../online/link.js";
 import {
-  Medal, TierUp, TitleList, accountMode, readProfile, local, session, cleanUser, USER_OK, PASS_MIN, CLOUD, Cloud, Accounts, own, cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, PREFS, Music,
+  Medal, TierUp, TitleList, accountMode, readProfile, local, session, Seat, cleanUser, USER_OK, PASS_MIN, CLOUD, Cloud, Accounts, own, cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, PREFS, Music,
   Sound, buzz, AVATARS, Face, Hero, CSS, GLASS, FIELD, Btn, IconBtn, ROLE_NAME, OpenSettings, Gear, Screen, People, muteKey, PlayerActions,
   REPORT_REASONS, ReportSheet, Sheet, useCountdown, SecretCard, ROLE_LOOK, RoleTag, BotTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Chat,
   Coin, GhostForm, Ranking, Segment, TossLayer, TossRow,
@@ -33,6 +33,7 @@ import { Replay, ReplayButton } from "./xem-lai.jsx";
 import { FriendsSheet, InviteBar, useFriends } from "./BanBe.jsx";
 import { EnterLayer, Shop } from "./cua-hang.jsx";
 import { DailySheet } from "./nhiem-vu.jsx";
+import { CAN_INSTALL, InstallSheet } from "./cai-game.jsx";
 import { QUESTS } from "../game/nhiem-vu.js";
 import { Confetti } from "./chuyen-dong.jsx";
 
@@ -141,7 +142,7 @@ const Developer = ({ onClose }) => (
 
 /* ───────────────────────── Các màn hình ───────────────────────── */
 
-function Home({ onQuick, onBots, onCreate, onFind, onRules, onDev, error, clearError }) {
+function Home({ onQuick, onBots, onCreate, onFind, onRules, onDev, onInstall, error, clearError }) {
   return (
     <Screen
       foot={<>
@@ -152,9 +153,9 @@ function Home({ onQuick, onBots, onCreate, onFind, onRules, onDev, error, clearE
           <Btn kind="blue" className="!px-2 whitespace-nowrap" onClick={onCreate}><Plus size={22} />Tạo phòng</Btn>
           <Btn kind="blue" className="!px-2 whitespace-nowrap" onClick={onFind}><Search size={22} />Tìm phòng</Btn>
         </div>
-        <div className="flex flex-wrap justify-center gap-x-7">
-          {[["Cách chơi", BookOpen, onRules], ["Người phát triển", CodeXml, onDev]].map(([label, Icon, open]) => (
-            <button key={label} type="button" onClick={open} className="min-h-[44px] font-bold text-slate-200 whitespace-nowrap inline-flex items-center justify-center gap-2"><Icon size={18} className="max-[340px]:hidden" />{label}</button>
+        <div className={`flex flex-wrap justify-center ${onInstall ? "gap-x-4 text-[14px]" : "gap-x-7"}`}>
+          {[["Cách chơi", BookOpen, onRules], onInstall && ["Cài game", Download, onInstall], ["Người phát triển", CodeXml, onDev]].filter(Boolean).map(([label, Icon, open]) => (
+            <button key={label} type="button" onClick={open} className={`min-h-[44px] font-bold text-slate-200 whitespace-nowrap inline-flex items-center justify-center ${onInstall ? "gap-1.5" : "gap-2"}`}><Icon size={18} className={onInstall ? "max-[384px]:hidden" : "max-[340px]:hidden"} />{label}</button>
           ))}
         </div>
       </>}
@@ -1166,7 +1167,7 @@ export default function KeGianLan() {
   const [linkCode] = useState(() => { try { const c = cleanCode(window.location.hash.slice(1)); return c.length === 5 ? c : ""; } catch { return ""; } });
   // Intro chỉ chạy khi mở game mới: không chạy khi khôi phục ván hoặc vào bằng link mời.
   // Luôn chờ một lần chạm: có chạm mới chắc chắn có tiếng, và intro không diễn mất lúc trang còn chưa hiện ra.
-  const [intro, setIntro] = useState(() => (session.get("seat")?.code || linkCode ? null : "gate"));
+  const [intro, setIntro] = useState(() => (Seat.get()?.code || linkCode ? null : "gate"));
   const [screen, setScreen] = useState("home"); // home | quick | pick | create | find | join | room
   const [view, setView] = useState(null);
   const [me, setMe] = useState(null);
@@ -1182,6 +1183,7 @@ export default function KeGianLan() {
   const setPref = (patch) => { Object.assign(PREFS, patch); setPrefs({ ...PREFS }); local.set("prefs", PREFS); Music.sync(); Voice.sync(); };
   const [rules, setRules] = useState(false);
   const [dev, setDev] = useState(false);
+  const [install, setInstall] = useState(false);
   const [picked, setPicked] = useState(""); // mã phòng chọn ở màn Tìm phòng
   const [editing, setEditing] = useState(""); // bảng Tài khoản đang mở ở bước nào
   const [acct, setAcct] = useState(accountMode);
@@ -1287,7 +1289,7 @@ export default function KeGianLan() {
   const joinRoom = (who, code, seat = newSeat(), joined = false) => {
     setError("");
     setJoining(true);
-    session.set("seat", { code, seat, name: who.name, avatar: who.avatar });
+    Seat.set({ code, seat, name: who.name, avatar: who.avatar });
     link.current?.close(false);
     link.current = new RoomLink({
       api: CLOUD, code, seat, joined,
@@ -1325,7 +1327,7 @@ export default function KeGianLan() {
     link.current?.close();
     link.current = null;
     raw.current = null;
-    session.del("seat");
+    Seat.del();
     setView(null); setSecret(NOTHING); setMe(null); setOffline(false); setJoining(false);
   };
   /* Chơi nhanh. quick: còn thử lại được mấy lần, 0 là không phải đang Chơi nhanh. skip: các phòng vừa rời hoặc vào hụt, không xếp lại vào đó. */
@@ -1381,7 +1383,7 @@ export default function KeGianLan() {
 
   /* Khôi phục sau khi lỡ F5 */
   useEffect(() => {
-    const s = session.get("seat");
+    const s = Seat.get();
     if (CLOUD && s?.code) { joinRoom(s, s.code, s.seat, true); setScreen("room"); }
     else if (linkCode) online("join");
     // Đóng trang không phải là rời phòng: chỗ ngồi vẫn được giữ.
@@ -1408,6 +1410,14 @@ export default function KeGianLan() {
   useEffect(() => { Music.set(tune, tuneGame); }, [tune, tuneGame]);
   useEffect(() => () => Music.set(""), []);
 
+  /* Còn ở trong phòng thì chỗ ngồi còn mới: xem Seat ở chung.jsx */
+  useEffect(() => {
+    if (screen !== "room") return undefined;
+    const t = setInterval(Seat.touch, 15000);
+    document.addEventListener("visibilitychange", Seat.touch);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", Seat.touch); };
+  }, [screen]);
+
   /* Giữ màn hình sáng trong phòng */
   useEffect(() => {
     if (screen !== "room") return undefined;
@@ -1419,12 +1429,12 @@ export default function KeGianLan() {
   }, [screen]);
 
   /** Lưu xong thì cập nhật luôn cho cả phòng nếu đang ngồi trong phòng. */
-  useEffect(() => { Cloud.refresh().then(() => setAcct(accountMode())); }, []);
+  useEffect(() => { Accounts.adopt().then(() => Cloud.refresh()).then(() => setAcct(accountMode())); }, []);
   const openAccount = () => online(() => setEditing(accountMode() === "user" ? "user" : Accounts.any() ? "login" : "register"));
   const saveProfile = async (who) => {
     setAcct(accountMode());
     if (screen !== "room" || !link.current) return;
-    session.set("seat", { ...session.get("seat"), name: who.name, avatar: who.avatar });
+    Seat.set({ ...Seat.get(), name: who.name, avatar: who.avatar });
     await Cloud.saved;
     link.current?.update({ name: who.name, avatar: who.avatar });
   };
@@ -1537,7 +1547,7 @@ export default function KeGianLan() {
 
   let body = null;
   if (screen === "find") body = <FindRoom onBack={() => setScreen("home")} onPick={(c) => { setError(""); setPicked(c); setScreen("join"); }} />;
-  else if (screen === "home") body = <Home onQuick={() => online("quick")} onBots={() => { setSolo(true); online("pick"); }} onCreate={() => { setSolo(false); online("pick"); }} onFind={() => online("find")} onRules={() => setRules(true)} onDev={() => setDev(true)} error={error} clearError={() => setError("")} />;
+  else if (screen === "home") body = <Home onQuick={() => online("quick")} onBots={() => { setSolo(true); online("pick"); }} onCreate={() => { setSolo(false); online("pick"); }} onFind={() => online("find")} onRules={() => setRules(true)} onDev={() => setDev(true)} onInstall={CAN_INSTALL ? () => setInstall(true) : null} error={error} clearError={() => setError("")} />;
   else if (screen === "pick") body = <Screen top={<TopBar onBack={() => setScreen("home")} title={solo ? "Chơi với bot" : "Chọn game"} />}><GamePicker solo={solo} onPick={(key) => { setGame(key); setScreen("create"); }} /></Screen>;
   else if (screen === "quick" && acct) body = (
     <Screen top={<TopBar onBack={stopQuick} title="Chơi nhanh" />} center>
@@ -1604,6 +1614,7 @@ export default function KeGianLan() {
       {settings && <SettingsSheet onAdmin={CLOUD && screen !== "room" && own.get("admin", false) ? () => { setSettings(false); setAdmin(true); } : null} playing={screen === "room" && phase !== "LOBBY" && phase !== "END_GAME"} onProfile={() => { setSettings(false); if (acct === "guest") online(() => setEditing("guest")); else openAccount(); }} prefs={prefs} setPref={setPref} onClose={() => setSettings(false)} onRules={() => { setSettings(false); setRules(true); }} onLeave={screen === "room" ? () => { setSettings(false); askLeave(); } : null} onIntro={screen === "home" ? () => { setSettings(false); setIntro("gate"); runIntro(); } : null} />}
       {rules && <Rules game={view?.game} onClose={() => setRules(false)} />}
       {dev && <Developer onClose={() => setDev(false)} />}
+      {install && <InstallSheet onClose={() => setInstall(false)} />}
       {needWeb && (
         <Sheet title="Chơi online" onClose={() => setNeedWeb(false)}>
           <p className="text-base leading-relaxed text-slate-200 mb-5">Trang này chỉ để xem giao diện. Tạo phòng, tài khoản và xếp hạng dùng được ở địa chỉ web chính thức của game.</p>
