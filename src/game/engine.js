@@ -56,7 +56,7 @@ class GameEngine extends Table {
       clown: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "clown"),
       asker: g.phase === "COMEBACK" ? g.asker : null,
       players: g.players.map((p) => ({
-        id: p.id, pid: p.pid || "", name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive,
+        id: p.id, pid: p.pid || "", bot: !!p.bot, name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive,
         ready: p.ready, voted: g.phase === "VOTING" && g.votes[p.id] !== undefined,
         votes: g.phase === "VOTING" ? Object.values(g.votes).filter((v) => v === p.id).length : 0, score: p.score, wins: p.wins || 0, rank: this.rank(p), up: over && p.was ? p.was - this.rank(p) : 0,
         role: p.inGame && (over || p.revealed) ? p.role : null, gain: over ? p.gain : 0, won: over && !!p.won,
@@ -101,9 +101,10 @@ class GameEngine extends Table {
   /** Kết quả của một việc đã nhờ. Việc cũ đã bị bỏ thì không làm gì. */
   done(id, result) {
     if (super.done(id, result)) return;
-    const { pair, error, keyUntil } = result;
+    const { pair, pools, error, keyUntil } = result;
     const g = this.g;
     if (!g.busy || g.job !== id) return;
+    if (pools) { this.deal(this.waitingPair, pools); return; }
     g.keyUntil = keyUntil || 0;
     if (pair) this.dealChecked(pair); else this.setBusy(false, error);
   }
@@ -113,11 +114,19 @@ class GameEngine extends Table {
   dealChecked(raw) {
     const pair = { topic: text(raw?.topic, 40), civilianWord: text(raw?.civilianWord, 40), impostorWord: text(raw?.impostorWord, 40) };
     const bad = !pair.topic || pairProblem(pair, []) || Object.values(pair).some(hasBad);
+    if (!bad && this.g.players.some((p) => p.bot)) {
+      // Có bot: nhờ AI nghĩ sẵn gợi ý cho từng từ rồi mới chia bài.
+      this.waitingPair = pair;
+      this.setBusy(true, "", uid(8));
+      this.events.push({ t: "job", id: this.g.job, name: "hints", data: { pair } });
+      return;
+    }
     if (bad) this.setBusy(false, "Cặp từ AI vừa nghĩ không dùng được. Bấm thử lại nhé."); else this.deal(pair);
   }
 
   /* Bắt đầu ván */
-  deal(pair) {
+  /** pools: { từ: [gợi ý] } cho bot. Mỗi bot chỉ nhận gợi ý của từ mình cầm. */
+  deal(pair, pools = {}) {
     const g = this.g;
     Object.assign(g, { busy: false, error: "", job: "", used: [...g.used, pair.civilianWord, pair.impostorWord].slice(-60) });
     this.keep((p) => p.connected);
@@ -134,9 +143,11 @@ class GameEngine extends Table {
     const white = withWhite(g.settings, seats.length) ? seats[cheats] : null;
     const clown = withClown(g.settings, seats.length) ? seats[cheats + 1] : null;
     g.players.forEach((p) => {
+      if (p.bot) p.bot.mem = { gid: g.gid + 1 };
       p.role = p.id === white ? "white" : p.id === clown ? "clown" : bad.has(p.id) ? "cheat" : "honest";
       p.word = p.id === white ? WHITE : bad.has(p.id) ? pair.impostorWord : pair.civilianWord;
       Object.assign(p, { inGame: true, isAlive: true, revealed: false, left: false, ready: false, hits: 0, gain: 0, won: false, st: { hit: 0, miss: 0, got: 0, held: 0, slow: 0 } });
+      if (p.bot && pools[p.word]) p.bot.mem.pool = shuffle(pools[p.word]);
     });
     Object.assign(g, {
       gid: g.gid + 1, began: Date.now(), wave: 0, clues: [], chat: [], ghost: [], ghostNo: 0, emotes: [], throws: [],

@@ -667,6 +667,7 @@ function PlayerActions({ p, crown }) {
   const people = React.useContext(People);
   const [sure, setSure] = useState(false);
   if (!people || !p) return null;
+  if (p.bot) return <p className="mt-4 text-center text-[15px] text-slate-300">Đây là bot, do máy chủ điều khiển.</p>;
   const off = people.muted.includes(muteKey(p));
   const tie = people.tie?.(p.pid); // "friend" | "sent" | "blocked" | ""
   const block = () => { if (sure || tie === "blocked") { people.block(p, tie !== "blocked"); setSure(false); } else setSure(true); };
@@ -918,6 +919,9 @@ const ROLE_LOOK = { cheat: "bg-[#EF4444] text-white", honest: "bg-[#10B981] text
 const ROLE_TEXT = { cheat: "text-[#FF8A8A]", honest: "text-[#34D399]", white: "text-white", clown: "text-[#D3A6FF]", ...sides({ wolf: "text-[#FF8A8A]", village: "text-[#34D399]" }) };
 const RoleTag = ({ role }) => <span className={`inline-block rounded-lg px-2 py-0.5 text-[13px] font-extrabold ${ROLE_LOOK[role]}`}>{ROLE_NAME[role]}</span>;
 
+/** Nhãn nhỏ cho biết ghế này là bot. */
+const BotTag = ({ className = "" }) => <span className={`inline-block rounded-md bg-[#8FC1F5] text-[#0B0B0F] px-1 text-[10px] leading-[15px] font-extrabold ${className}`}>BOT</span>;
+
 /** Lưới người chơi dùng chung cho phòng chờ, thảo luận và bỏ phiếu. */
 function Grid({ players, me, tag, onKick, compact }) {
   const [who, setWho] = useState(null);
@@ -934,6 +938,7 @@ function Grid({ players, me, tag, onKick, compact }) {
             <Face i={p.avatar} dead={out} className={`mx-auto ${compact ? "w-11 h-11" : many ? "w-14 h-14" : "w-16 h-16"} ${out || !p.connected ? "grayscale opacity-60" : ""}`} />
             <div className="font-bold text-[13px] leading-tight truncate">{p.name}</div>
             <div className="text-[12px] leading-tight h-4 truncate text-slate-300">{!p.connected ? "Mất mạng" : tag?.(p) || (p.id === me ? "Bạn" : "")}</div>
+            {p.bot && <BotTag className="absolute top-1 left-1" />}
             {p.host && <Crown size={18} className="absolute top-1 left-1 text-[#F59E0B] fill-[#F59E0B]" aria-label="Chủ phòng" />}
             {onKick && !p.host && <button type="button" aria-label={`Xóa ${p.name}`} onClick={() => onKick(p.id)} className="absolute z-20 -top-1 -right-1 w-9 h-9 grid place-items-center"><span className="w-6 h-6 rounded-full bg-slate-700 grid place-items-center"><X size={14} /></span></button>}
           </div>
@@ -1108,7 +1113,7 @@ function Ranking({ view, me, tap }) {
           </span>
           <Face i={p.avatar} className="w-10 h-10 shrink-0" />
           <span className="flex-1 min-w-0 leading-tight">
-            <b className="block truncate text-[15px]">{p.name}{p.id === me ? " (bạn)" : ""}</b>
+            <b className="block truncate text-[15px]">{p.name}{p.id === me ? " (bạn)" : ""}{p.bot && <BotTag className="ml-1.5 align-[2px]" />}</b>
             <span className="block truncate text-[13px] text-slate-300">{p.role ? <b className={ROLE_TEXT[p.role]}>{ROLE_NAME[p.role]}</b> : `Thắng ${p.wins} ván`}</span>
           </span>
           {p.gain > 0 && <span className="text-[#34D399] font-bold">+{p.gain}</span>}<b className="text-xl tabular-nums min-w-[32px] text-right">{p.score}</b>
@@ -1157,6 +1162,6 @@ export {
   box, local, session, cleanUser, USER_OK, PASS_MIN, hex, hashPass, CLOUD, Cloud, Accounts, slot, own, PHOTO_FILE_MAX, PHOTO_SIDE, PHOTO_CHARS,
   cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, MUSIC_SRC, GAME_TRACKS, trackUrl, PREFS, Music, Sound, buzz, SKIN, AVATARS, HAIR, MOUTH, HEAD,
   Bust, Face, Hero, CSS, GLASS, FIELD, Btn, IconBtn, ROLE_NAME, OpenSettings, Gear, Screen, People, muteKey, PlayerActions, REPORT_REASONS, ReportSheet,
-  Sheet, useCountdown, Ring, SecretCard, ROLE_LOOK, ROLE_TEXT, RoleTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Emote, EmoteRain, Chat,
+  Sheet, useCountdown, Ring, SecretCard, ROLE_LOOK, ROLE_TEXT, RoleTag, BotTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Emote, EmoteRain, Chat,
   GhostForm, Ranking, Segment,
 };

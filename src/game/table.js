@@ -7,6 +7,7 @@
 import { hasBad, censor } from "./filter.js";
 import { BUSY_MS, COINS, EMOTES, EMOTE_GAP, ENTER_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, NAME_MAX, TALK_GAP, TOSSES, TOSS_GAP, TOSS_MAX, cleanName, faceIndex, norm, tellsWord, tossable, uid } from "./config.js";
 import { readWorn, wornText } from "./trang-tri.js";
+import { addBots, answered, counts, nextAt, plan, run, shiftBots } from "./bot.js";
 
 const text = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const trim = (list) => list.slice(-60);
@@ -26,7 +27,8 @@ class Table {
     // Ván lưu bởi bản cũ có cấu trúc khác, hoặc phòng vừa đổi game: về phòng chờ, chỉ mang theo người, điểm và cài đặt.
     Object.assign(this.g, { rid: old.rid || this.g.rid, gid: old.gid || 0, games: old.games || 0, past: old.past || {}, shelf: old.shelf || {}, used: old.used || [], throwNo: old.throwNo || 0, talk: old.talk || [], talkNo: old.talkNo || 0, enters: old.enters || [], enterNo: old.enterNo || 0 });
     this.setSettings(old.settings || {});
-    this.g.players = (old.players || []).slice(0, MAX_PLAYERS).map((p) => ({ ...this.seat(p), id: p.id, pid: p.pid || "", photo: p.photo || "", host: !!p.host, connected: !!p.connected, discAt: p.discAt || 0, score: p.score || 0, wins: p.wins || 0 }));
+    Object.assign(this.g, { mind: old.mind ? { ...old.mind, gid: -1 } : null });
+    this.g.players = (old.players || []).slice(0, MAX_PLAYERS).map((p) => ({ ...this.seat(p), id: p.id, bot: p.bot || null, pid: p.pid || "", photo: p.photo || "", host: !!p.host, connected: !!p.connected, discAt: p.discAt || 0, score: p.score || 0, wins: p.wins || 0 }));
     this.fit();
     this.ensureHost(0);
     this.dirty = true;
@@ -36,6 +38,7 @@ class Table {
     return {
       rid: uid(10), code, gid: 0, chat: [], chatNo: 0, ghost: [], ghostNo: 0, talk: [], talkNo: 0, emotes: [], emoteNo: 0, throws: [], throwNo: 0, enters: [], enterNo: 0, phase: "LOBBY", players: [], settings: { ...this.constructor.DEFAULTS },
       round: 0, votes: {}, candidates: null, reso: null, end: null, games: 0, past: {}, deadline: null, total: 0, busy: false, busyAt: 0, error: "", job: "", used: [],
+      mind: null, // sổ của bot, xem bot.js
       shelf: {}, // cài đặt của game kia, để đổi qua đổi lại không phải chỉnh lại
     };
   }
@@ -43,6 +46,8 @@ class Table {
   fit() {}
   /** Kết quả một việc chậm đã nhờ máy chủ. Trả về true nếu đó là việc chung của mọi game (trả đồ ném). */
   done(id, result) {
+    if (id.startsWith("bot-")) { answered(this, id, result); return true; }
+    if (id.startsWith("hoc-")) return true;
     const x = this.paying?.get(id);
     if (!x) return false;
     this.paying.delete(id);
@@ -73,10 +78,20 @@ class Table {
     this.g.deadline = sec ? Date.now() + sec * 1000 : null;
   }
 
+  /** Người thật trong phòng, không tính bot. */
+  people() { return this.g.players.filter((p) => !p.bot); }
+  /** Phòng nền gọi mỗi khi ván đổi, trước lúc lưu: bot xem tình hình và hẹn việc sắp làm. */
+  botsThink() {
+    const g = this.g;
+    // Không còn người thật nào thì bot cũng về, để phòng được đóng.
+    if (g.players.length && !this.people().length) { g.players = []; g.mind = null; this.setTimer(0); return; }
+    plan(this);
+  }
+
   /** Chủ phòng chỉ là người được bấm nút; ván nằm trên máy chủ nên ai lên thay cũng được, chơi tiếp ngay. */
   crown(p) {
     const g = this.g;
-    if (!p || p.host) return;
+    if (!p || p.host || p.bot) return;
     const old = g.players.some((x) => x.host);
     g.players.forEach((x) => { x.host = x === p; });
     if (!g.job) Object.assign(g, { busy: false, error: "" }); // máy chủ đang nhờ AI thì cứ để làm tiếp
@@ -87,7 +102,7 @@ class Table {
   ensureHost(now) {
     const boss = this.g.players.find((p) => p.host);
     if (boss && (boss.connected || now - boss.discAt < HOST_GRACE_MS)) return;
-    const next = this.g.players.find((p) => p.connected && p !== boss) || (!boss && this.g.players[0]);
+    const next = this.people().find((p) => p.connected && p !== boss) || (!boss && this.people()[0]);
     if (next) this.crown(next);
   }
   note(line, round = this.g.round) { this.g.chat = [...this.g.chat, { n: ++this.g.chatNo, round, sys: true, text: line }].slice(-60); }
@@ -109,7 +124,9 @@ class Table {
   /** Hình đại diện gửi cho cả phòng: số nhân vật, mã ảnh, đồ đang đeo: 3, "3:abc", "3::non-la" hoặc "3:abc:non-la". */
   look(p) { const photo = p.photo || ""; return p.worn ? `${p.avatar}:${photo}:${p.worn}` : photo ? `${p.avatar}:${photo}` : p.avatar; }
   /** Phòng công khai đang ở phòng chờ và còn chỗ. */
-  waiting() { const g = this.g; return !!g.settings.open && g.phase === "LOBBY" && !g.busy && g.players.length < MAX_PLAYERS; }
+  waiting() { const g = this.g; return !!g.settings.open && g.phase === "LOBBY" && !g.busy && !this.full(); }
+  /** Hết ghế cho người thật. Ở phòng chờ, bot luôn nhường ghế. */
+  full() { const g = this.g; return (g.phase === "LOBBY" ? this.people() : g.players).length >= MAX_PLAYERS; }
   seat({ name, avatar, photo, pid, worn }) {
     return {
       id: uid(6), name: this.freeName(name), avatar: faceIndex(avatar), photo: photo || "", worn: wornText(readWorn(worn)), host: false,
@@ -130,7 +147,8 @@ class Table {
   /** who: { name, avatar, photo, pid, worn }. Người đầu tiên làm chủ phòng. Hết chỗ thì trả về null. */
   addPlayer(who) {
     const g = this.g;
-    if (g.players.length >= MAX_PLAYERS) return null;
+    if (this.full()) return null;
+    if (g.players.length >= MAX_PLAYERS) { const out = g.players.findLast((p) => p.bot); g.players = g.players.filter((p) => p !== out); }
     const p = this.seat(who);
     // Rời phòng rồi vào lại bằng đúng tên cũ thì lấy lại điểm.
     const old = g.past[norm(p.name)];
@@ -155,7 +173,7 @@ class Table {
   /** Giữ lại những người thỏa điều kiện; ai đi thì ghi nhớ điểm theo tên, phòng khi họ quay lại. */
   keep(ok) {
     const g = this.g;
-    g.players.filter((p) => !ok(p) && (p.score || p.wins)).forEach((p) => { g.past = { ...g.past, [norm(p.name)]: { score: p.score, wins: p.wins || 0 } }; });
+    g.players.filter((p) => !ok(p) && !p.bot && (p.score || p.wins)).forEach((p) => { g.past = { ...g.past, [norm(p.name)]: { score: p.score, wins: p.wins || 0 } }; });
     g.players = g.players.filter(ok);
   }
   /** Thứ hạng: nhiều điểm hơn đứng trên, bằng điểm thì xét số ván thắng, vẫn bằng thì đồng hạng. */
@@ -191,6 +209,7 @@ class Table {
       if (p.host && g.players.some((x) => x.connected)) at.push(p.discAt + HOST_GRACE_MS);
       if (this.waitedOn(p)) at.push(p.discAt + GRACE_MS);
     });
+    at.push(nextAt(this));
     return at.length ? Math.min(...at) : Infinity;
   }
   /** Người này mất kết nối thì có đang bị tính giờ không. */
@@ -204,7 +223,7 @@ class Table {
       this.commit();
     }
     this.ensureHost(now);
-    if (g.deadline && now >= g.deadline) { this.timeout(); this.commit(); }
+    if (g.deadline && now >= g.deadline) { this.timeout(); this.commit(); } else run(this, now);
   }
   /** Cả phòng vừa vắng mặt ms mili giây (mất mạng, cập nhật máy chủ): dời mọi mốc giờ, coi như ván tạm dừng. */
   shift(ms) {
@@ -212,12 +231,13 @@ class Table {
     if (g.deadline) g.deadline += ms;
     if (g.busy) g.busyAt += ms;
     g.players.forEach((p) => { if (!p.connected) p.discAt += ms; });
+    shiftBots(this, ms);
   }
   /** Thông tin treo ở mục Tìm phòng; null nếu là phòng riêng. */
   info() {
     const g = this.g;
     const host = g.players.find((p) => p.host);
-    return g.settings.open && host ? { game: this.kind, host: host.name, avatar: this.look({ ...host, photo: "" }), n: g.players.length, playing: g.phase !== "LOBBY" } : null;
+    return g.settings.open && host ? { game: this.kind, host: host.name, avatar: this.look({ ...host, photo: "" }), n: this.people().length, playing: g.phase !== "LOBBY" } : null;
   }
 
   /* Trò chuyện */
@@ -312,10 +332,12 @@ class Table {
       p.score += p.gain;
     });
     // Xu chỉ cho người ở lại tới cuối một ván thật. Bảng xếp hạng, nhiệm vụ ngày và mức tối đa mỗi ngày do data.js lo.
-    const stayed = g.players.filter((p) => p.inGame && p.connected && !p.left);
+    const stayed = g.players.filter((p) => p.inGame && p.connected && !p.left && !p.bot);
     const real = Date.now() - (g.began || Date.now()) >= COINS.minMs && stayed.length >= COINS.people;
     const coins = (p) => (real && stayed.includes(p) ? COINS.play + (p.won ? COINS.win : 0) : 0);
     // Chỉ người có tài khoản được cộng vào bảng xếp hạng chung.
+    // Ván có bot mà ít người thật quá thì chỉ để tập: không vào bảng xếp hạng, không xu, không nhiệm vụ.
+    if (!counts(g.players)) return;
     this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won ? 1 : 0, coins(p), coins(p) ? { game: this.kind, role: p.role, won: p.won, hits: p.hits || 0, alive: !!p.isAlive } : null]) });
   }
   /** Bỏ mọi thứ của ván vừa xong. Mỗi game trả về các trường riêng cần xóa. */
@@ -351,6 +373,8 @@ class Table {
         this.leave(who.id);
         g.talk = g.talk.filter((c) => c.id !== who.id); // mời ra thì dọn luôn lời họ đã nhắn
       },
+      /** Thêm chừng này bot. Bớt thì dùng KICK. */
+      BOTS: () => { if (idle && !g.busy && Number.isInteger(data)) { addBots(this, Math.min(MAX_PLAYERS, data)); this.fit(); this.commit(); } },
       CLOSE: () => this.events.push({ t: "close", why: "Chủ phòng đã giải tán phòng." }),
       ...this.orders(idle),
     };

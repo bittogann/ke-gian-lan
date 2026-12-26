@@ -7,7 +7,7 @@ try {
   const all = await room(b, url, ["An", "Bình", "Cường", "Dũng"], { store: { white: false, waves: 1, minutes: 1, voteSec: 15 }, slow: 1500 });
   const [h, a, x, c, d] = all;
   const audio = []; h.on("request", (r) => { if (/nhac\//.test(r.url())) audio.push(r.url().split("/").pop()); });
-  ok(await h.getByText(/bot/i).count() === 0, "không còn chữ bot ở phòng chờ");
+  ok(await h.getByText("BOT", { exact: true }).count() === 0, "không ai bấm thì không có bot nào vào phòng");
   ok(await h.locator("#api-key").count() === 0, "chủ phòng không phải dán key");
   // Hết lượt AI miễn phí: hiện ô dán key, dùng key riêng. F5 đúng lúc AI của key riêng đang nghĩ.
   const topic = async (t) => { await tap(h, /Chỉnh/); await h.fill("#topic-hint", t); await tap(h, "Xong"); };

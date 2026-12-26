@@ -5,6 +5,8 @@
 import { hasBad } from "./filter.js";
 import { HAVE_MAX } from "./config.js";
 import { FriendlyError, makePair } from "./ai.js";
+import { botJobs } from "./bot-ai.js";
+import { fresh, learn } from "./bot-hoc.js";
 
 const DAY = 86400e3;
 const DAILY = 30; // số ván dùng AI miễn phí mỗi ngày cho một mạng hoặc một tài khoản, để một nhóm không dùng hết phần của mọi người
@@ -47,6 +49,18 @@ const jobs = {
   async refund({ uid, k }, { env }) {
     await env.DB.prepare("UPDATE items SET n = MIN(n + 1, ?) WHERE uid = ? AND k = ?").bind(HAVE_MAX, uid, k).run();
     return { ok: true };
+  },
+  ...botJobs,
+  /** Những gì bot đã học được về game này. */
+  async brain({ game }, { env }) {
+    const r = await env.DB.prepare("SELECT v FROM bots WHERE k = ?").bind(game).first();
+    return { brain: r ? JSON.parse(r.v) : fresh(game) };
+  },
+  /** Hết ván: rút kinh nghiệm. Hai phòng cùng xong một lúc thì có thể mất bài học của một ván, không sao. */
+  async learn({ game, rows, levels }, { env }) {
+    const r = await env.DB.prepare("SELECT v FROM bots WHERE k = ?").bind(game).first();
+    await env.DB.prepare("INSERT INTO bots (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2").bind(game, JSON.stringify(learn(game, r && JSON.parse(r.v), { rows, levels }))).run();
+    return {};
   },
 };
 

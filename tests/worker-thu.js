@@ -9,6 +9,11 @@ const AI = {
     const ask = messages[0].content;
     if (ask.includes("het luot")) throw Object.assign(new Error("3036: you have used up your daily free allocation of 10,000 neurons"), { name: "AiError" });
     if (ask.includes("hong") || (ask.includes("doi model") && model.includes("120b"))) throw new Error("3040: Capacity temporarily exceeded");
+    // Bot nhờ AI: gợi ý, đọc bảng, viết lời.
+    const reply = (o) => ({ response: JSON.stringify(o), usage: { prompt_tokens: 700, completion_tokens: 150 } });
+    if (ask.includes('"goi_y"')) return reply({ goi_y: Array.from({ length: 26 }, (_, i) => ({ chu: `${["dùng", "thấy", "mua", "để", "cầm"][i % 5]}${i} mỗi${i} ngày${i}`, ro: 1 + (i % 5) })) });
+    if (ask.includes('"tu_khac"')) return reply({ hop: Array(40).fill(6), tu_khac: "Xô", hoa: ["nhà ai cũng có", "hay để góc nhà", "có nhiều màu"] });
+    if (ask.includes('"loi"')) { await nap(600); return reply({ loi: ["mình thấy hơi lạ nha", "ừ để xem đã", "nghe cũng có lý", "khó đoán ghê", "ai nói thêm đi"].sort(() => Math.random() - 0.5) }); }
     await nap(ask.includes("cham") ? 2500 : 300);
     k++;
     const content = JSON.stringify({ topic: "Đồ dùng", civilianWord: `Lành${k}`, impostorWord: `Gian${k}` });

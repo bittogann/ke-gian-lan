@@ -132,14 +132,14 @@ function pickAI(key) {
   };
 }
 
-/** AI của Cloudflare, gọi từ máy chủ. ai là env.AI. */
-const askCloudflare = (ai) => async (model, prompt) => {
+/** AI của Cloudflare, gọi từ máy chủ. ai là env.AI. count(usage): báo số token đã dùng. */
+const askCloudflare = (ai, { max = 2000, count } = {}) => async (model, prompt) => {
   let r;
   try {
     r = await ai.run(model, {
       messages: [{ role: "user", content: prompt }],
       temperature: 1,
-      max_completion_tokens: 2000,
+      max_completion_tokens: max,
       ...(model.includes("gpt-oss") ? { reasoning_effort: "low" } : { chat_template_kwargs: { enable_thinking: false } }),
     }, { signal: AbortSignal.timeout(25000) });
   } catch (e) {
@@ -148,6 +148,7 @@ const askCloudflare = (ai) => async (model, prompt) => {
     if (/3036|4006|daily free|neurons/i.test(why)) throw new FriendlyError("Hết lượt AI miễn phí hôm nay.", { empty: true });
     throw new FriendlyError("AI đang bận. Bấm thử lại nhé.", { next: true });
   }
+  count?.(r?.usage);
   const out = r?.choices?.[0]?.message?.content ?? r?.response ?? r?.output_text ?? r?.output?.flatMap((x) => x.content || []).map((x) => x.text || "").join("");
   return typeof out === "string" ? out : JSON.stringify(out || "");
 };
@@ -185,4 +186,4 @@ async function think({ models, ask, hint, used, shown }) {
   throw last;
 }
 
-export { FriendlyError, detectKey, generatePair, makePair };
+export { FriendlyError, askCloudflare, detectKey, generatePair, makePair };

@@ -78,7 +78,7 @@ class WolfEngine extends Table {
       settings: { ...g.settings, wolves: wolfCount(Math.max(MIN_WOLF, g.players.length), g.settings) },
       deck: g.phase === "LOBBY" ? null : g.deck,
       players: g.players.map((p) => ({
-        id: p.id, pid: p.pid || "", name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive, left: !!p.left,
+        id: p.id, pid: p.pid || "", bot: !!p.bot, name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive, left: !!p.left,
         ready: (g.phase === "ROLE_REVEAL" || g.phase === "DISCUSSION") && p.ready, voted: voting && g.votes[p.id] !== undefined, votes: voting ? this.count(p.id) : 0,
         score: p.score, wins: p.wins || 0, rank: this.rank(p), up: over && p.was ? p.was - this.rank(p) : 0,
         role: p.inGame && (over || p.revealed) ? p.role : null, gain: over ? p.gain : 0, won: over && !!p.won,

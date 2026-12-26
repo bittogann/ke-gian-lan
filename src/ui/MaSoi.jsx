@@ -5,7 +5,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Eye, FlaskConical, HeartPulse, Send, Siren, Sparkles } from "lucide-react";
 import { MIN_WOLF, NIGHT_SECONDS, ROLES, SIDE_NAME, SKIP, SPECIALS, WOLF_TITLES, hasRole, maxWolves } from "../game/wolf-config.js";
 import { MINUTES, VOTE_SECONDS } from "../game/config.js";
-import { Alert, Btn, Chat, FIELD, Face, GLASS, Grid, PhaseBar, Ranking, RoleTag, Screen, SecretCard, Sound, Stepper, Switch, TierUp, TitleList, TopBar, buzz } from "./chung.jsx";
+import { Alert, BotTag, Btn, Chat, FIELD, Face, GLASS, Grid, PhaseBar, Ranking, RoleTag, Screen, SecretCard, Sound, Stepper, Switch, TierUp, TitleList, TopBar, buzz } from "./chung.jsx";
 import { Nightfall, RoleArt, Sky } from "./vai.jsx";
 import { Claws, Confetti, Soul } from "./chuyen-dong.jsx";
 import { Replay, ReplayButton } from "./xem-lai.jsx";
@@ -48,6 +48,7 @@ function PickGrid({ list, me, pick, onPick, why = () => "", tag = () => "", badg
             <Face i={p.avatar} className={`mx-auto ${many ? "w-12 h-12" : "w-16 h-16"} ${p.connected ? "" : "grayscale"}`} />
             <span className="block font-bold text-[13px] leading-tight truncate">{p.name}</span>
             <span className={`block text-[12px] leading-tight h-4 truncate ${on ? "text-white" : "text-slate-300"}`}>{no || tag(p) || (p.id === me ? "Bạn" : "")}</span>
+            {p.bot && <BotTag className="absolute top-1 left-1" />}
             {badge?.(p)}
           </button>
         );
@@ -388,6 +389,7 @@ export function WolfGame(props) {
 /* Phần của Ma Sói trong phòng chờ */
 export const WolfSetup = {
   min: MIN_WOLF,
+  nice: 7, // với bot thì mời đủ chừng này người cho đủ vai
   title: "Ma Sói",
   summary({ s, n }) {
     const on = SPECIALS.filter((k) => hasRole(k, Math.max(MIN_WOLF, n), s)).map((k) => ROLES[k].name);

@@ -33,7 +33,7 @@ try {
   const twin = await h.context().newPage(); await twin.addInitScript((s) => { if (s) sessionStorage["kgl:seat"] = s; }, await h.evaluate(() => sessionStorage["kgl:seat"])); await twin.goto(url); await twin.getByText("chạm để mời").waitFor();
   await h.getByText("ở một cửa sổ khác").waitFor(); await nap(500); ok((await state(g)).v.players.length === 2, "mở hai cửa sổ: cửa sổ cũ được báo, phòng không thừa người");
   const y = await device(b, url, "Xem", { width: 320, height: 568 });
-  await tap(y, "Xếp hạng"); await y.getByText("Chơi nhiều nhất").waitFor(); ok(await wide(y) && !/bot/i.test(await y.locator("body").innerText()), "xếp hạng chung mở được, không còn mục ván với bot");
+  await tap(y, "Xếp hạng"); await y.getByText("Chơi nhiều nhất").waitFor(); ok(await wide(y) && (await y.getByText("BOT", { exact: true }).count()) === 0, "xếp hạng chung mở được, không có bot trong bảng");
   await y.screenshot({ path: "/tmp/kgl-hang.png" });
   await y.reload(); await tap(y, "Tìm phòng"); await y.fill("#find-code", "ZZZZZ"); await tap(y, /^Vào$/); await tap(y, "Vào phòng"); await y.getByText("không còn mở").waitFor(); ok(1, "mã phòng sai: báo rõ, không treo");
   if (process.env.KGL_ADMIN) {

@@ -4,7 +4,6 @@
  * mọi thứ về ván đi qua các hàm ghi ở đầu src/game/engine.js. Thêm tính năng thì không cần sửa tệp này.
  */
 import { DurableObject } from "cloudflare:workers";
-import { MAX_PLAYERS } from "../game/config.js";
 import { gameOf, openGame, swapGame } from "../game/games.js";
 import { runJob } from "../game/jobs.js";
 import { BUILD } from "./build.js";
@@ -60,6 +59,7 @@ export class Room extends DurableObject {
     const { r } = this;
     if (!r) return;
     let { game } = this;
+    try { game.botsThink(); } catch (e) { this.complain("bot", e); } // bot lỗi thì ván của người thật vẫn chạy
     const events = game.events.splice(0);
     for (const ev of events) {
       if (ev.t === "result" && ev.rows.length > 1) r.pending.push({ game: ev.game, rows: ev.rows });
@@ -77,7 +77,7 @@ export class Room extends DurableObject {
     // Ai không còn trong phòng thì trả lại chỗ.
     Object.keys(r.seats).forEach((id) => { if (!game.find(id)) delete r.seats[id]; });
     if (!game.g.players.length && r.used) { await this.destroy(); return; }
-    r.emptyAt = game.g.players.some((p) => p.connected) ? 0 : r.emptyAt || Date.now();
+    r.emptyAt = game.people().some((p) => p.connected) ? 0 : r.emptyAt || Date.now();
     game.dirty = false;
     this.store();
     this.broadcast();
@@ -135,7 +135,7 @@ export class Room extends DurableObject {
     });
     // Người được ghi là đang nối nhưng không còn kết nối nào (máy chủ vừa khởi động lại).
     const here = new Set(this.sockets().map((ws) => ws.deserializeAttachment()?.id));
-    game.g.players.forEach((p) => { if (p.connected && !here.has(p.id)) game.drop(p.id); });
+    game.people().forEach((p) => { if (p.connected && !here.has(p.id)) game.drop(p.id); });
     await this.guard("tick", () => game.tick(now));
     if (this.game?.dirty || this.game?.events.length) await this.commit();
     else {
@@ -177,13 +177,13 @@ export class Room extends DurableObject {
   async seated(uid) {
     const g = this.game?.g;
     if (!this.r || !uid || !g.players.some((p) => p.pid === uid && p.connected)) return null;
-    return { game: this.game.kind, full: g.players.length >= MAX_PLAYERS };
+    return { game: this.game.kind, full: this.game.full() };
   }
   /** Chơi nhanh hỏi: phòng này có đang chờ người và nhận được tài khoản uid không. Trả về các tài khoản đang ngồi, hoặc null. */
   async waiting(uid) {
     const { r, game } = this;
     if (!r || !game.waiting() || (uid && r.kicked.includes(uid))) return null;
-    const here = game.g.players.filter((p) => p.connected);
+    const here = game.people().filter((p) => p.connected);
     if (r.used && !here.length) return null;
     return { pids: here.map((p) => p.pid).filter(Boolean) };
   }

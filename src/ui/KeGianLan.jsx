@@ -8,11 +8,11 @@
  *   Nền online       ../online/ (thêm tính năng thì không cần đụng tới)
  */
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pencil, CodeXml, Copy, Crown, Eye, EyeOff, Facebook, KeyRound, Loader2, LogOut, MessageCircle,
+import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pencil, Bot as BotIcon, CodeXml, Copy, Crown, Eye, EyeOff, Facebook, KeyRound, Loader2, LogOut, MessageCircle,
   Play, Plus, Search, Send, Share2, Siren, Sparkles, Trophy, Users, ScrollText, Volume2, VolumeX, WifiOff, Zap,
 } from "lucide-react";
 
-import { CLOWN, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TALK_GAP, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
+import { CLOWN, COINS, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TALK_GAP, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
   maxCheats, norm, tossable, withClown, withWhite, words } from "../game/config.js";
 import { hasBad } from "../game/filter.js";
 import { FriendlyError, detectKey, generatePair } from "../game/ai.js";
@@ -20,7 +20,7 @@ import { RoomLink, newSeat } from "../online/link.js";
 import {
   Medal, TierUp, TitleList, accountMode, readProfile, local, session, cleanUser, USER_OK, PASS_MIN, CLOUD, Cloud, Accounts, own, cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, PREFS, Music,
   Sound, buzz, AVATARS, Face, Hero, CSS, GLASS, FIELD, Btn, IconBtn, ROLE_NAME, OpenSettings, Gear, Screen, People, muteKey, PlayerActions,
-  REPORT_REASONS, ReportSheet, Sheet, useCountdown, SecretCard, ROLE_LOOK, RoleTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Chat,
+  REPORT_REASONS, ReportSheet, Sheet, useCountdown, SecretCard, ROLE_LOOK, RoleTag, BotTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Chat,
   Coin, GhostForm, Ranking, Segment, TossLayer, TossRow,
 } from "./chung.jsx";
 import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
@@ -109,13 +109,13 @@ function Rules({ game, onClose }) {
 }
 
 /** Chọn game: lúc tạo phòng, hoặc đổi trong phòng chờ. */
-const GamePicker = ({ now, onPick }) => (
+const GamePicker = ({ now, solo, onPick }) => (
   <div className="flex-1 flex flex-col justify-center gap-5">
     {Object.entries(GAMES).map(([key, { name, from, about, Art }]) => (
       <button key={key} type="button" data-testid={`game-${key}`} aria-pressed={now ? now === key : undefined} onClick={() => { Sound.unlock(); Sound.tap(); onPick(key); }} className={`sticker mx-1 rounded-3xl overflow-hidden text-left active:scale-[.98] transition-transform ${key === "wolf" ? "bg-[#141C4A]" : "bg-[#0A56C2]"}`}>
         <Art className="block w-full h-[min(176px,22vh)]" />
         <span className="block bg-[#DCEBFC] text-[#0B0B0F] px-4 py-2.5 border-t-[3px] border-[#0B0B0F]">
-          <span className="flex items-baseline justify-between gap-2"><b className="comic text-[30px] leading-tight">{name}</b><b className="text-[14px] whitespace-nowrap">{now === key ? "Đang chọn" : `Từ ${from} người`}</b></span>
+          <span className="flex items-baseline justify-between gap-2"><b className="comic text-[30px] leading-tight">{name}</b><b className="text-[14px] whitespace-nowrap">{now === key ? "Đang chọn" : solo ? "" : `Từ ${from} người`}</b></span>
           <span className="block text-[15px] font-medium leading-snug">{about}</span>
         </span>
       </button>
@@ -137,13 +137,14 @@ const Developer = ({ onClose }) => (
 
 /* ───────────────────────── Các màn hình ───────────────────────── */
 
-function Home({ onQuick, onCreate, onFind, onRules, onDev, error, clearError }) {
+function Home({ onQuick, onBots, onCreate, onFind, onRules, onDev, error, clearError }) {
   return (
     <Screen
       foot={<>
         {error && <Alert onClose={clearError}>{error}</Alert>}
-        <Btn onClick={onQuick}><Zap size={22} className="fill-current" />Chơi nhanh</Btn>
         <div className="grid grid-cols-2 gap-4">
+          <Btn className="!px-2 whitespace-nowrap" onClick={onQuick}><Zap size={22} className="fill-current" />Chơi nhanh</Btn>
+          <Btn kind="green" className="!px-2 whitespace-nowrap" onClick={onBots}><BotIcon size={22} />Chơi với bot</Btn>
           <Btn kind="blue" className="!px-2 whitespace-nowrap" onClick={onCreate}><Plus size={22} />Tạo phòng</Btn>
           <Btn kind="blue" className="!px-2 whitespace-nowrap" onClick={onFind}><Search size={22} />Tìm phòng</Btn>
         </div>
@@ -394,7 +395,7 @@ function FindRoom({ onBack, onPick }) {
   );
 }
 
-function OnlineSetup({ game, mode, onAccount, create, code0, onBack, onCreate, onJoin, error, clearError, joining }) {
+function OnlineSetup({ game, mode, onAccount, create, solo, code0, onBack, onCreate, onJoin, error, clearError, joining }) {
   const me = useProfile("guest");
   const mine = mode === "user" ? readProfile("user") : null;
   const [code, setCode] = useState(code0 || "");
@@ -427,7 +428,7 @@ function OnlineSetup({ game, mode, onAccount, create, code0, onBack, onCreate, o
           <ProfileEdit me={me} />
           <button type="button" onClick={onAccount} className="min-h-[44px] -my-2 font-bold text-[#BBD9FA]">{Accounts.any() ? "Đăng nhập" : "Tạo tài khoản để dùng ảnh riêng"}</button>
         </>}
-        {create && <Switch id="open-room" label="Phòng công khai" note={open ? "Người lạ vào được, kể cả bằng Chơi nhanh" : "Chỉ vào được bằng mã"} on={open} onChange={(v) => { setOpen(v); local.set("open", v); }} />}
+        {create && !solo && <Switch id="open-room" label="Phòng công khai" note={open ? "Người lạ vào được, kể cả bằng Chơi nhanh" : "Chỉ vào được bằng mã"} on={open} onChange={(v) => { setOpen(v); local.set("open", v); }} />}
       </div>
     </Screen>
   );
@@ -473,6 +474,7 @@ function OwnKey({ value, onChange }) {
 /** Phần của Gián Điệp trong phòng chờ. Ma Sói có WolfSetup cùng dạng ở MaSoi.jsx. */
 const SpySetup = {
   min: MIN_PLAYERS,
+  nice: 6, // với bot thì mời đủ chừng này người cho vui
   summary({ s, n, isHost, hint }) {
     return { main: `${s.cheats} Kẻ Gian Lận${withWhite(s, n) ? `, 1 ${WHITE}` : ""}${withClown(s, n) ? `, 1 ${CLOWN}` : ""}`, more: [`${s.waves} đợt gợi ý, tranh luận ${s.minutes} phút, bỏ phiếu ${s.voteSec} giây`, isHost && `Chủ đề: ${hint.trim() || "AI tự nghĩ"}`, s.open ? "Phòng công khai" : "Phòng riêng, vào bằng mã"] };
   },
@@ -544,6 +546,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
   };
   const kit = view.game === "wolf" ? WolfSetup : SpySetup;
   const { main, more } = kit.summary({ s, n, isHost, hint });
+  const practice = view.players.some((p) => p.bot) && view.players.filter((p) => !p.bot).length < COINS.people;
   const [swap, setSwap] = useState(false);
   const [setup, setSetup] = useState(false);
   const [ranks, setRanks] = useState(false);
@@ -555,9 +558,8 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
       foot={<><LobbyChat view={view} me={me} ctl={ctl} />{isHost ? <>
         {(ctl.keyError || view.error) && <Alert onClose={() => ctl.clearError()}>{ctl.keyError || view.error}</Alert>}
         {view.needKey && <OwnKey value={apiKey} onChange={setApiKey} />}
-        <Btn disabled={live < kit.min || view.busy} onClick={() => ctl.start()}>
-          {live < kit.min ? `Cần thêm ${kit.min - live} người` : <><Sparkles size={22} />Bắt đầu ván mới</>}
-        </Btn>
+        {live < kit.min ? <Btn kind="green" onClick={() => ctl.act("BOTS", kit.nice - n)}><BotIcon size={22} />Thêm {kit.nice - n} bot để chơi luôn</Btn>
+          : <Btn disabled={view.busy} onClick={() => ctl.start()}><Sparkles size={22} />Bắt đầu ván mới</Btn>}
       </> : <>
         {view.error && <Alert>{view.error}</Alert>}
         <div className={`${GLASS} min-h-[52px] grid place-items-center font-bold text-slate-200`}>Chờ chủ phòng bắt đầu…</div>
@@ -568,13 +570,17 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
           <span className="flex-1"><span className="block text-[13px] font-semibold text-[#CFE4FC]">{copied || "Mã phòng, chạm để mời"}</span><span className="comic text-[34px] tracking-[.18em]" data-testid="code">{view.code}</span></span>
           {link ? <Share2 /> : <Copy />}
         </button>
-        {s.open && live < kit.min && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="waiting">Ai bấm Chơi nhanh sẽ vào phòng này.</p>}
-        <Btn kind="ghost" className="shrink-0 mx-1" onClick={onFriends}><UserPlus size={20} />Mời bạn bè</Btn>
+        {s.open && live < kit.min && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="waiting">Cần thêm {kit.min - live} người. Ai bấm Chơi nhanh sẽ vào phòng này.</p>}
+        <div className="shrink-0 flex gap-3 mx-1">
+          <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" onClick={onFriends}><UserPlus size={20} />Mời bạn bè</Btn>
+          {isHost && live >= kit.min && n < MAX_PLAYERS && <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" disabled={view.busy} onClick={() => ctl.act("BOTS", 1)}><BotIcon size={20} />Thêm bot</Btn>}
+        </div>
         <div className="shrink-0 flex items-center justify-between gap-3 px-1 -mb-2" data-testid="game">
           <span className="comic text-[30px] leading-tight">{gameName(view)}</span>
           {isHost && <button type="button" onClick={() => setSwap(true)} className="min-h-[44px] font-bold text-[#F59E0B]">Đổi game</button>}
         </div>
         <Grid compact players={view.players} me={me} onKick={isHost ? ctl.kick : null} tag={(p) => (p.score ? `${p.score} điểm` : "")} />
+        {practice && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="practice">Ván có bot cần từ 3 người thật mới tính xếp hạng và xu.</p>}
         {view.games > 0 && (
           <button type="button" onClick={() => { setSure(false); setRanks(true); }} className={`${GLASS} shrink-0 px-4 min-h-[52px] py-2 flex items-center gap-3 text-left`}>
             <Trophy size={20} className="shrink-0 text-[#F59E0B]" />
@@ -650,7 +656,7 @@ function Board({ view, me, onOpen }) {
               <button type="button" onClick={() => { Sound.tap(); onOpen(id); }} className={`w-full h-full text-left rounded-xl border-[3px] pl-1 pr-2 py-1 flex items-center gap-1.5 min-h-[56px] active:scale-[.98] transition-transform ${on ? "border-[#F59E0B] bg-slate-800" : c ? "border-transparent bg-[#DCEBFC] text-[#0B0B0F]" : "border-dashed border-slate-700 text-slate-400"}`}>
                 <Face i={p?.avatar} dead={p && !p.isAlive} className="w-9 h-9 shrink-0" />
                 <span className="min-w-0 leading-tight">
-                  <b className="block text-[13px] truncate">{id === me ? "Bạn" : p?.name || "Đã rời"}</b>
+                  <b className="block text-[13px] truncate">{id === me ? "Bạn" : p?.name || "Đã rời"}{p?.bot && <BotTag className="ml-1 align-[1px]" />}</b>
                   <span className="text-[14px] line-clamp-2 break-words">{c ? c.text || "Bỏ lượt" : on ? <span className="blink text-[#F59E0B]">{p && !p.connected ? "Mất mạng…" : "Đang nghĩ…"}</span> : `Lượt ${i + 1}`}</span>
                 </span>
               </button>
@@ -772,7 +778,7 @@ function Voting({ view, mine, word, ctl }) {
                 <span className="absolute bottom-0.5 right-0 w-5 h-5 rounded-full bg-[#F59E0B] text-[#0B0B0F] grid place-items-center"><Search size={12} strokeWidth={3} /></span>
               </button>
               <button type="button" disabled={!can || self} aria-pressed={on} onClick={() => { Sound.tap(); setPick(p.id); }} className={`flex-1 min-w-0 px-2 flex items-center gap-2 text-left ${many ? "min-h-[44px]" : "py-1.5 min-h-[58px]"}`}>
-                <span className="flex-1 min-w-0"><b className={`block truncate ${many ? "text-[14px] leading-tight" : ""}`}>{self ? "Bạn" : p.name}</b>
+                <span className="flex-1 min-w-0"><b className={`block truncate ${many ? "text-[14px] leading-tight" : ""}`}>{self ? "Bạn" : p.name}{p.bot && <BotTag className="ml-1.5 align-[2px]" />}</b>
                   {many ? <span className={`block truncate text-[13px] leading-snug ${on ? "text-white" : "text-slate-300"}`}>{said(p.id).map((c) => c.text || "Bỏ lượt").join(" / ") || "Chưa gợi ý"}</span>
                     : said(p.id).length ? said(p.id).map((c) => <span key={c.wave} className={`block truncate text-[14px] leading-snug ${on ? "text-white" : "text-slate-300"}`}>{c.text || "Bỏ lượt"}</span>)
                       : <span className="block text-[14px] text-slate-400">Chưa gợi ý</span>}
@@ -1157,6 +1163,7 @@ export default function KeGianLan() {
   const [me, setMe] = useState(null);
   const [secret, setSecret] = useState(NOTHING); // gói riêng của mình: từ khóa, vai
   const { word, clown } = secret;
+  const [solo, setSolo] = useState(false); // tạo phòng riêng có sẵn bot
   const [game, setGame] = useState("spy"); // game chọn lúc tạo phòng
   const [error, setError] = useState("");
   const [joining, setJoining] = useState(false);
@@ -1276,7 +1283,10 @@ export default function KeGianLan() {
       api: CLOUD, code, seat, joined,
       who: { name: who.name, avatar: who.avatar },
       on: {
-        welcome: (id) => { setMe(id); setJoining(false); quick.current = 0; },
+        welcome: (id) => {
+          setMe(id); setJoining(false); quick.current = 0;
+          if (withBots.current === code) { withBots.current = ""; link.current.act("BOTS", (game === "wolf" ? WolfSetup : SpySetup).nice - 1); }
+        },
         state: (v, mine) => { setSecret(mine); receive(v); setScreen("room"); },
         photo: (k, data) => { if (cleanPhoto(data)) { Photos.set(k, data); if (raw.current) receive(raw.current); } },
         score: (s) => {
@@ -1309,6 +1319,7 @@ export default function KeGianLan() {
   };
   /* Chơi nhanh. quick: còn thử lại được mấy lần, 0 là không phải đang Chơi nhanh. skip: các phòng vừa rời hoặc vào hụt, không xếp lại vào đó. */
   const quick = useRef(0);
+  const withBots = useRef(""); // phòng vừa mở để chơi với bot: vào xong thì gọi bot tới
   const skip = useRef([]);
   const asking = useRef(0); // bấm Quay lại giữa chừng thì bỏ câu trả lời cũ
   const findQuick = async (tries = 3) => {
@@ -1329,7 +1340,9 @@ export default function KeGianLan() {
     try {
       const saved = game === "wolf" ? { ...local.get("wolf", {}), open: local.get("open", true) }
         : Object.fromEntries(["open", "white", "clown", "minutes", "waves", "voteSec"].map((k) => [k, local.get(k, null)]));
+      if (solo) saved.open = false; // chơi với bot thì không để người lạ vào giữa chừng
       const { code } = await Cloud.call("POST", "/rooms", { game, settings: saved });
+      withBots.current = solo ? code : "";
       joinRoom(who, code);
     } catch (e) { setError(e.message); setJoining(false); }
   };
@@ -1409,7 +1422,7 @@ export default function KeGianLan() {
   /* Báo cho cả phòng khi có chủ mới */
   const boss = view?.players.find((p) => p.host);
   const isHost = !!boss && boss.id === me;
-  const heirName = isHost ? view.players.find((p) => p.connected && p !== boss)?.name || "" : "";
+  const heirName = isHost ? view.players.find((p) => p.connected && !p.bot && p !== boss)?.name || "" : "";
   const lastBoss = useRef(null);
   useEffect(() => {
     const old = lastBoss.current;
@@ -1505,15 +1518,15 @@ export default function KeGianLan() {
 
   let body = null;
   if (screen === "find") body = <FindRoom onBack={() => setScreen("home")} onPick={(c) => { setError(""); setPicked(c); setScreen("join"); }} />;
-  else if (screen === "home") body = <Home onQuick={() => online("quick")} onCreate={() => online("pick")} onFind={() => online("find")} onRules={() => setRules(true)} onDev={() => setDev(true)} error={error} clearError={() => setError("")} />;
-  else if (screen === "pick") body = <Screen top={<TopBar onBack={() => setScreen("home")} title="Chọn game" />}><GamePicker onPick={(key) => { setGame(key); setScreen("create"); }} /></Screen>;
+  else if (screen === "home") body = <Home onQuick={() => online("quick")} onBots={() => { setSolo(true); online("pick"); }} onCreate={() => { setSolo(false); online("pick"); }} onFind={() => online("find")} onRules={() => setRules(true)} onDev={() => setDev(true)} error={error} clearError={() => setError("")} />;
+  else if (screen === "pick") body = <Screen top={<TopBar onBack={() => setScreen("home")} title={solo ? "Chơi với bot" : "Chọn game"} />}><GamePicker solo={solo} onPick={(key) => { setGame(key); setScreen("create"); }} /></Screen>;
   else if (screen === "quick" && acct) body = (
     <Screen top={<TopBar onBack={stopQuick} title="Chơi nhanh" />} center>
       <div className="text-center" role="status"><Face i={10} className="w-36 h-36 mx-auto bob" /><p className="comic text-3xl mt-4">Đang tìm phòng…</p><Loader2 className="animate-spin mx-auto mt-4 text-[#F59E0B]" size={34} /></div>
     </Screen>
   );
   else if (["create", "join", "quick"].includes(screen) && !acct) body = <AccountGate onBack={() => setScreen(screen === "create" ? "pick" : "home")} onCreate={() => setEditing("register")} onLogin={() => setEditing("login")} onGuest={() => { local.set("acct", "guest"); setAcct("guest"); }} />;
-  else if (["create", "join"].includes(screen)) body = <OnlineSetup game={game} mode={acct} onAccount={openAccount} key={screen} create={screen !== "join"} code0={picked || linkCode} onBack={() => { if (joining) closeRoom(); setError(""); setScreen(screen === "join" && picked ? "find" : screen === "create" ? "pick" : "home"); setPicked(""); }} onCreate={createRoom} onJoin={joinRoom} error={error} clearError={() => setError("")} joining={joining} />;
+  else if (["create", "join"].includes(screen)) body = <OnlineSetup game={game} mode={acct} onAccount={openAccount} key={screen} create={screen !== "join"} solo={solo} code0={picked || linkCode} onBack={() => { if (joining) closeRoom(); setError(""); setScreen(screen === "join" && picked ? "find" : screen === "create" ? "pick" : "home"); setPicked(""); }} onCreate={createRoom} onJoin={joinRoom} error={error} clearError={() => setError("")} joining={joining} />;
   else if (!view) body = null;
   else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} onFriends={() => online(() => setPals(true))} />;
   else if (view.game === "wolf") body = <WolfGame {...common} secret={secret} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
