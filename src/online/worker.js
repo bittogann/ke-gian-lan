@@ -12,6 +12,7 @@ import { dropUser, friendRoutes, tidyFriends } from "./friends.js";
 import { dropItems, giveGift, shopRoutes } from "./shop.js";
 import { dailyRoutes } from "./nhiem-vu.js";
 import { quickRoutes } from "./choi-nhanh.js";
+import { dropResets, openResets, resetRoutes, tidyResets } from "./mat-khau.js";
 
 export { Room } from "./room.js";
 
@@ -42,7 +43,7 @@ const bannedText = (t) => (t >= FOREVER ? "Tài khoản này đã bị khóa." :
 /** Đếm một lần thử. Vượt mức thì chặn tới khi hết hạn. */
 async function limit(db, key, max, ms) {
   const n = await count(db, key, ms);
-  if (n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng", k: "xin kết bạn", m: "mời bạn", q: "chơi nhanh" }[key[0]]).run();
+  if (n === max + 1) await log(db, "block", "", key.split("|")[2] || "", { r: "tạo tài khoản", l: "đăng nhập", f: "gửi báo cáo", c: "mở phòng", k: "xin kết bạn", m: "mời bạn", q: "chơi nhanh", x: "xin mã đặt lại mật khẩu", p: "nhập mã đặt lại mật khẩu" }[key[0]]).run();
   if (n > max) throw new Bad(429, "Thử quá nhiều lần. Hãy đợi ít phút rồi làm lại.");
 }
 
@@ -108,14 +109,19 @@ const routes = {
     if (user === env.ADMIN_USER && !(u && (await checkKey(u, key)))) u = await openAdmin(db, env, u, key, body.proof);
     if (!u || !(await checkKey(u, key))) throw new Bad(401, "Sai tên đăng nhập hoặc mật khẩu.");
     if (u.banned > Date.now()) throw new Bad(403, bannedText(u.banned));
-    await db.batch([db.prepare("DELETE FROM tries WHERE k = ?").bind(`l|${ip}|${user}`), ...(u.admin ? [log(db, "admin_login", user)] : [])]);
+    await db.batch([db.prepare("DELETE FROM tries WHERE k = ?").bind(`l|${ip}|${user}`), dropResets(db, u.id), ...(u.admin ? [log(db, "admin_login", user)] : [])]);
     return say(200, profile(u), await openSession(db, u.id));
   },
   async "POST /api/logout"({ db, me }) {
     if (me) await db.prepare("DELETE FROM sessions WHERE token = ?").bind(me.t).run();
     return say(200, {}, { "set-cookie": cookie("", 0) });
   },
-  async "GET /api/me"({ me }) { return say(200, profile(need(me))); },
+  async "GET /api/me"({ db, me }) {
+    need(me);
+    // Quản trị thấy ngay ở nút Quản trị có bao nhiêu việc đang chờ.
+    const todo = me.admin ? (await openResets(db)) + (await db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM flags WHERE done = 0 LIMIT 999)").first()).n : undefined;
+    return say(200, { ...profile(me), todo });
+  },
   async "PUT /api/me"({ db, me, body }) {
     need(me);
     const next = { ...me, name: readName(body.name), avatar: readAvatar(body.avatar), photo: readPhoto(body.photo) };
@@ -133,6 +139,7 @@ const routes = {
       db.prepare("UPDATE users SET salt = ?, hash = ? WHERE id = ?").bind(salt, await sha(salt + key), me.id),
       db.prepare("DELETE FROM sessions WHERE uid = ? AND token <> ?").bind(me.id, me.t),
       db.prepare("DELETE FROM tries WHERE k = ?").bind(`l|${ip}|${me.user}`),
+      dropResets(db, me.id),
       log(db, "password", me.user),
     ]);
     return say(200, {});
@@ -148,6 +155,7 @@ const routes = {
       db.prepare("UPDATE flags SET photo = '' WHERE uid = ?").bind(me.id),
       ...dropUser(db, me.id),
       ...dropItems(db, me.id),
+      dropResets(db, me.id),
       db.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
       log(db, "delete", me.user),
     ]);
@@ -272,6 +280,7 @@ async function tidy(db) {
     db.prepare("DELETE FROM weeks WHERE week < ?").bind(weekOf(now) - 8),
     db.prepare("DELETE FROM quests WHERE day < ?").bind(dayOf(now) - 7),
     ...tidyFriends(db, now),
+    tidyResets(db, now),
     db.prepare("DELETE FROM flags WHERE done = 1 AND closed_at < ?").bind(now - 180 * DAY),
   ]);
 }
@@ -284,7 +293,8 @@ const roomOf = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code), { locati
 const maskIp = async (req) => (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
 const need = (me) => { if (!me) throw new Bad(401, "Bạn cần đăng nhập lại."); return me; };
 
-Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need }), dailyRoutes({ Bad, say, need }), quickRoutes({ Bad, say, limit, roomOf }));
+Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need }), dailyRoutes({ Bad, say, need }), quickRoutes({ Bad, say, limit, roomOf }),
+  resetRoutes({ Bad, say, limit, boss, plain, before, sha, random, readUser, readKey, openSession, profile, bannedText }));
 
 export default {
   async fetch(req, env, ctx) {

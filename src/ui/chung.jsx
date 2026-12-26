@@ -69,10 +69,10 @@ const Cloud = {
   keep(u) {
     local.set("users", { ...Accounts.all(), [u.user]: { cloud: 1 } });
     const put = (k, v) => local.set(`u.${u.user}.${k}`, v);
-    put("name", u.name); put("avatar", u.avatar); put("photo", u.photo); put("pid", u.id); put("worn", u.worn || ""); put("admin", !!u.admin);
+    put("name", u.name); put("avatar", u.avatar); put("photo", u.photo); put("pid", u.id); put("worn", u.worn || ""); put("admin", !!u.admin); put("todo", u.todo || 0);
     put("stats", { points: u.points, games: u.games, wins: u.wins });
   },
-  forget(user) { ["name", "avatar", "photo", "pid", "worn", "stats", "dirty", "admin"].forEach((k) => local.del(`u.${user}.${k}`)); },
+  forget(user) { ["name", "avatar", "photo", "pid", "worn", "stats", "dirty", "admin", "todo"].forEach((k) => local.del(`u.${user}.${k}`)); },
   /** Gửi tên và ảnh lên; mất mạng thì nhớ lại để gửi lần sau. */
   push() { const job = Cloud.send(); Cloud.saved = job.catch(() => {}); return job; },
   saved: null, // lần gửi gần nhất, để đợi xong rồi mới báo cho phòng
@@ -119,6 +119,9 @@ const Accounts = {
     Accounts.enter(u);
   },
   async change(old, pass) { const user = Accounts.who(); await Cloud.call("POST", "/password", { old: await Cloud.key(user, old), key: await Cloud.key(user, pass) }); },
+  /** Quên mật khẩu: gửi yêu cầu cho quản trị. Nhớ tên đăng nhập, để lúc quay lại với mã khỏi phải gõ. */
+  async forgot(user, contact) { await Cloud.call("POST", "/forgot", { user, contact }); local.set("forgot", user); },
+  async reset(user, code, pass) { Accounts.enter(await Cloud.call("POST", "/reset", { user, code, key: await Cloud.key(user, pass) })); local.del("forgot"); },
   /** Xóa hẳn tài khoản cùng tên, ảnh và điểm. */
   async remove(pass) {
     const user = Accounts.who();
@@ -1149,7 +1152,7 @@ function Ranking({ view, me, tap }) {
 
 const Segment = ({ label, value, options, onChange }) => (
   <div className="flex rounded-xl bg-slate-800 p-1" role="group" aria-label={label}>
-    {options.map(([k, text]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => { Sound.tap(); onChange(k); }} className={`flex-1 min-h-[40px] px-2 rounded-lg font-bold whitespace-nowrap ${options.length > 2 ? "text-[14px]" : ""} ${value === k ? "bg-[#DCEBFC] text-[#0B0B0F]" : "text-slate-300"}`}>{text}</button>)}
+    {options.map(([k, text]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => { Sound.tap(); onChange(k); }} className={`flex-1 min-h-[40px] rounded-lg font-bold whitespace-nowrap ${options.length > 3 ? "px-1 text-[13px]" : options.length > 2 ? "px-2 text-[14px]" : "px-2"} ${value === k ? "bg-[#DCEBFC] text-[#0B0B0F]" : "text-slate-300"}`}>{text}</button>)}
   </div>
 );
 

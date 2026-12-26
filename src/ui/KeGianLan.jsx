@@ -60,7 +60,7 @@ function SettingsSheet({ onAdmin, onProfile, playing, prefs, setPref, onRules, o
           <span className="flex-1 min-w-0"><b className="block">Tài khoản</b><span className="block text-[13px] text-slate-300 truncate">{playing ? "Đổi được khi hết ván" : !mode ? "Đăng nhập hoặc tạo tài khoản" : mode === "user" ? mine.name : `${mine.name}, đang chơi khách`}</span></span>
           {!playing && <ChevronRight className="shrink-0 text-slate-400" />}
         </button>
-        {onAdmin && <Btn kind="blue" onClick={onAdmin}><ShieldCheck size={20} />Quản trị</Btn>}
+        {onAdmin && <Btn kind="blue" onClick={onAdmin}><ShieldCheck size={20} />Quản trị{own.get("todo", 0) > 0 && ` (${own.get("todo", 0)})`}</Btn>}
         <label htmlFor="volume" className="min-h-[48px] flex items-center gap-3">
           <span className="font-semibold w-[84px] shrink-0">Âm lượng</span>
           {prefs.vol > 0 ? <Volume2 size={20} className="shrink-0" /> : <VolumeX size={20} className="shrink-0 text-slate-400" />}
@@ -264,6 +264,65 @@ function Field({ id, label, hint, bad, children, ...rest }) {
   );
 }
 
+/** Quên mật khẩu. step "forgot": xin mã. step "reset": nhập mã và đặt mật khẩu mới. */
+function ForgotForm({ step, go, onDone, onClose }) {
+  const asking = step === "forgot";
+  const [user, setUser] = useState(() => Accounts.who() || local.get("forgot", ""));
+  const [contact, setContact] = useState("");
+  const [code, setCode] = useState("");
+  const [pass, setPass] = useState("");
+  const [show, setShow] = useState(true);
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const id = cleanUser(user);
+  const raw = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  const ready = USER_OK.test(id) && (asking ? contact.trim().length >= 5 : raw.length === 8 && pass.length >= PASS_MIN);
+  const submit = async () => {
+    if (!ready || busy) return;
+    setBusy(true); setError("");
+    try {
+      if (asking) { await Accounts.forgot(id, contact.trim()); setSent(true); setBusy(false); } else { await Accounts.reset(id, raw, pass); onDone("reset"); }
+    } catch (e) {
+      setError(e instanceof FriendlyError ? e.message : "Chưa làm được. Hãy thử lại.");
+      setBusy(false);
+    }
+  };
+  if (sent) {
+    return (
+      <Sheet title="Đã gửi yêu cầu" onClose={onClose}>
+        <div className="flex flex-col gap-4">
+          <p>Nếu tài khoản <b>{id}</b> có thật, quản trị viên sẽ nhắn mã cho bạn qua <b className="break-words">{contact.trim()}</b>.</p>
+          <p>Nhận được mã thì mở lại <b>Quên mật khẩu</b> để nhập.</p>
+          <Btn onClick={onClose}>Xong</Btn>
+          <button type="button" onClick={() => go("reset")} className={`${LINK} -my-2`}>Nhập mã</button>
+        </div>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet title={asking ? "Quên mật khẩu" : "Đặt mật khẩu mới"} onClose={onClose}>
+      <form className="flex flex-col gap-3" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); submit(); } }}>
+        <Field id="user" label="Tên đăng nhập" value={user} maxLength={20} onChange={(e) => setUser(e.target.value)} autoComplete="username" />
+        {asking
+          ? <Field id="contact" label="Số Zalo hoặc Facebook của bạn" value={contact} maxLength={80} onChange={(e) => setContact(e.target.value)} autoComplete="off" hint="Để nhận mã. Chỉ quản trị viên thấy, và sẽ được xóa sau đó." />
+          : <>
+            <Field id="reset-code" label="Mã nhận được" value={raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX" autoComplete="one-time-code" />
+            <Field id="pass" label="Mật khẩu mới" type={show ? "text" : "password"} value={pass} maxLength={64} onChange={(e) => setPass(e.target.value)} autoComplete="new-password" hint={`Ít nhất ${PASS_MIN} ký tự`}>
+              <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Ẩn mật khẩu" : "Hiện mật khẩu"} className="absolute right-0 top-0 w-12 h-12 grid place-items-center text-slate-300">{show ? <EyeOff size={20} /> : <Eye size={20} />}</button>
+            </Field>
+          </>}
+        {error && <Alert onClose={() => setError("")}>{error}</Alert>}
+        <Btn disabled={!ready || busy} className="mt-1" onClick={submit}>{busy && <Loader2 className="animate-spin" />}{asking ? "Xin mã" : "Lưu và đăng nhập"}</Btn>
+        <div className="flex flex-wrap justify-center gap-x-6 -my-1">
+          <button type="button" onClick={() => go(asking ? "reset" : "forgot")} className={LINK}>{asking ? "Đã có mã" : "Chưa có mã"}</button>
+          <button type="button" onClick={() => go(Accounts.who() ? "password" : "login")} className={LINK}>Quay lại</button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
 /** Đăng nhập, tạo tài khoản hoặc đổi mật khẩu. */
 function PasswordForm({ kind, go, onDone, onClose }) {
   const fresh = kind === "register";
@@ -308,6 +367,7 @@ function PasswordForm({ kind, go, onDone, onClose }) {
           <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Ẩn mật khẩu" : "Hiện mật khẩu"} className="absolute right-0 top-0 w-12 h-12 grid place-items-center text-slate-300">{show ? <EyeOff size={20} /> : <Eye size={20} />}</button>
         </Field>
         {twice && <Field id="again" label="Nhập lại mật khẩu" type={type} value={again} maxLength={64} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" bad={badAgain} hint={badAgain ? "Hai mật khẩu chưa giống nhau" : ""} />}
+        {!fresh && <button type="button" onClick={() => go(local.get("forgot", "") ? "reset" : "forgot")} className={`${LINK} self-end -my-2`}>Quên mật khẩu?</button>}
         {error && <Alert onClose={() => setError("")}>{error}</Alert>}
         <Btn kind={wipe ? "red" : undefined} disabled={!ready || busy} className="mt-1" onClick={submit}>{busy && <Loader2 className="animate-spin" />}{title}</Btn>
         {change || wipe
@@ -318,20 +378,20 @@ function PasswordForm({ kind, go, onDone, onClose }) {
               <button type="button" onClick={() => go("guest")} className={LINK}>Chơi khách</button>
             </div>
           )}
-        {fresh && <p className="text-center text-[13px] text-slate-400">Quên mật khẩu thì không lấy lại được.</p>}
       </form>
     </Sheet>
   );
 }
 
-/** Cài đặt, mục Tài khoản. start: "login" | "register" | "user" | "guest". */
+/** Cài đặt, mục Tài khoản. start: "login" | "register" | "user" | "guest". Từ đó đi tiếp tới "password", "delete", "forgot", "reset". */
 function AccountSheet({ start, onSave, onClose }) {
   const [step, go] = useState(start);
   if (step === "user" || step === "guest") return <ProfileForm key={step} mode={step} go={go} onSave={onSave} onClose={onClose} />;
   const done = (kind) => {
     if (kind !== "password") onSave(readProfile());
-    if (kind === "login" || kind === "delete") onClose(); else go("user");
+    if (kind === "login" || kind === "delete" || kind === "reset") onClose(); else go("user");
   };
+  if (step === "forgot" || step === "reset") return <ForgotForm key={step} step={step} go={go} onDone={done} onClose={onClose} />;
   return <PasswordForm key={step} kind={step} go={go} onDone={done} onClose={onClose} />;
 }
 function ProfileForm({ mode, go, onSave, onClose }) {
@@ -901,7 +961,7 @@ function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) 
 
 const when = (t) => new Date(t).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const lockText = (t) => (t > 8e15 ? "Đang bị khóa vĩnh viễn" : `Đang bị khóa tới ${when(t)}`);
-const LOG_KINDS = { register: "Tạo tài khoản", report: "Báo cáo", admin: "Xử lý", admin_login: "Quản trị đăng nhập", block: "Chặn thử nhiều lần", password: "Đổi mật khẩu", delete: "Tự xóa tài khoản", error: "Lỗi máy chủ" };
+const LOG_KINDS = { register: "Tạo tài khoản", report: "Báo cáo", admin: "Xử lý", admin_login: "Quản trị đăng nhập", block: "Chặn thử nhiều lần", password: "Đổi mật khẩu", reset: "Quên mật khẩu", delete: "Tự xóa tài khoản", error: "Lỗi máy chủ" };
 const PUNISH = [["photo", "Xóa ảnh"], ["name", "Đổi tên"], ["points", "Xóa điểm"], ["ban", "Khóa 1 ngày", 1], ["ban", "Khóa 7 ngày", 7], ["ban", "Khóa vĩnh viễn", 0]];
 
 /** Tải danh sách theo trang. */
@@ -935,6 +995,35 @@ function Punish({ target, locked, onDone }) {
       <div className="grid grid-cols-3 gap-1.5">
         {list.map(([a, label, days]) => <button key={label} type="button" disabled={busy} onClick={() => run(a, label, days)} className={`min-h-[44px] rounded-xl px-1 text-[13px] font-bold leading-tight ${sure === label ? "bg-[#EF4444] text-white" : "bg-slate-800 text-slate-100"}`}>{sure === label ? "Bấm lần nữa" : label}</button>)}
       </div>
+      {error && <p className="text-[13px] font-semibold text-[#FF8A8A] mt-1" role="alert">{error}</p>}
+    </div>
+  );
+}
+const day = (t) => (t ? new Date(t).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }) : "chưa có");
+/** Tạo mã đặt lại mật khẩu, kèm lời nhắn soạn sẵn. target: { id } của yêu cầu hoặc { uid } của người chơi. Mã chỉ hiện một lần. */
+function ResetCode({ target, label, children }) {
+  const [made, setMade] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+  const run = async () => {
+    setBusy(true); setError(""); setCopied(false);
+    try { setMade(await Cloud.call("POST", "/admin/reset", target)); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const text = made && `Chào ${made.name}, mã đặt lại mật khẩu Kẻ Gian Lận cho tài khoản ${made.user} là:\n${made.code}\nMở ${window.location.origin}, vào Cài đặt, Tài khoản, Đăng nhập, Quên mật khẩu, bấm Đã có mã (nếu thấy nút này), rồi nhập mã và mật khẩu mới.\nMã dùng một lần, hết hạn lúc ${when(made.until)}. Đừng gửi mã này cho ai khác.`;
+  const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setError("Máy này không cho chép tự động. Hãy bấm giữ vào lời nhắn để chép."); } };
+  return (
+    <div className="mt-2">
+      {made ? <>
+        <p className="rounded-xl bg-[#060A12] px-3 py-2 text-[14px] whitespace-pre-line break-words select-text" data-testid="reset-text">{text}</p>
+        <button type="button" onClick={copy} className="mt-2 w-full min-h-[44px] rounded-xl bg-[#DCEBFC] text-[#0B0B0F] font-bold flex items-center justify-center gap-2">{copied ? <Check size={18} /> : <Copy size={18} />}{copied ? "Đã chép" : "Chép lời nhắn"}</button>
+      </> : (
+        <div className="flex gap-2">
+          {children}
+          <button type="button" disabled={busy} onClick={run} className="flex-1 min-h-[44px] rounded-xl bg-[#DCEBFC] text-[#0B0B0F] font-bold">{label}</button>
+        </div>
+      )}
       {error && <p className="text-[13px] font-semibold text-[#FF8A8A] mt-1" role="alert">{error}</p>}
     </div>
   );
@@ -978,6 +1067,41 @@ function AdminFlags() {
     <Pages list={list} empty={done === "0" ? "Không có báo cáo nào đang chờ." : "Chưa xử lý báo cáo nào."}>{(f) => <FlagCard key={f.id} f={f} onDone={() => list.load(0)} />}</Pages>
   </>;
 }
+function ResetCard({ r, onDone }) {
+  const [error, setError] = useState("");
+  const phone = r.contact.replace(/[\s.\-()]/g, "").replace(/^\+?84(?=\d{9}$)/, "0");
+  const skip = async () => { try { await Cloud.call("POST", "/admin/reset", { id: r.id, drop: true }); onDone(); } catch (e) { setError(e.message); } };
+  return (
+    <li className={CARD} data-testid="reset">
+      <div className="flex gap-3">
+        <Face i={r.photo || r.avatar} className="w-14 h-14 shrink-0" />
+        <div className="flex-1 min-w-0 leading-snug">
+          <b className="block truncate">{r.name}</b>
+          <span className="block text-[13px] text-slate-300 truncate">{r.user}</span>
+          <span className="block text-[13px] text-slate-400">Gửi lúc {when(r.at)}</span>
+        </div>
+      </div>
+      {r.contact && <p className="mt-2 break-words select-text">Liên lạc: <b>{r.contact}</b>{/^0\d{9}$/.test(phone) && <a href={`https://zalo.me/${phone}`} target="_blank" rel="noopener noreferrer" className="ml-3 inline-flex min-h-[44px] items-center font-bold text-[#BBD9FA]">Mở Zalo</a>}</p>}
+      {r.proven ? <p className="mt-2 text-[14px] font-semibold text-[#34D399]">Đúng chủ: gửi từ máy đang đăng nhập tài khoản này.</p> : (
+        <div className="mt-2 rounded-xl bg-[#060A12] px-3 py-2 text-[14px]">
+          <b className="block">Hỏi lại trước khi gửi mã</b>
+          <span className="block">Tạo ngày: {day(r.made)}</span>
+          <span className="block">Chơi gần nhất: {day(r.last_game)}, tổng {r.games} ván</span>
+          <span className="block break-words">Bạn bè: {r.pals.length ? r.pals.join(", ") : "chưa có"}</span>
+        </div>
+      )}
+      {r.total > 1 && <p className="mt-2 text-[14px] font-semibold text-[#FF8A8A]">Có {r.total} yêu cầu cho tài khoản này, cách liên lạc khác nhau. Hãy hỏi kỹ.</p>}
+      {r.banned > Date.now() && <p className="mt-2 text-[13px] font-semibold text-[#FF8A8A]">{lockText(r.banned)}</p>}
+      {r.until > 0 && <p className="mt-2 text-[14px] font-semibold text-[#34D399]">Đã tạo mã, hết hạn {when(r.until)}</p>}
+      <ResetCode target={{ id: r.id }} label={r.until ? "Tạo mã khác" : "Tạo mã"}><button type="button" onClick={skip} className="flex-1 min-h-[44px] rounded-xl bg-slate-800 font-bold">Bỏ qua</button></ResetCode>
+      {error && <p className="text-[13px] font-semibold text-[#FF8A8A] mt-1" role="alert">{error}</p>}
+    </li>
+  );
+}
+function AdminResets() {
+  const list = usePages("/admin/resets");
+  return <Pages list={list} empty="Không có ai xin đặt lại mật khẩu.">{(r) => <ResetCard key={r.id} r={r} onDone={() => list.load(0)} />}</Pages>;
+}
 function AdminUsers() {
   const [q, setQ] = useState("");
   const [locked, setLocked] = useState(false);
@@ -993,7 +1117,7 @@ function AdminUsers() {
           <span className="flex-1 min-w-0 leading-snug"><b className="block truncate">{u.name}</b><span className="block text-[13px] text-slate-300 truncate">{u.user}, {u.points} điểm, {u.games} ván</span>{u.banned > Date.now() && <span className="block text-[13px] font-semibold text-[#FF8A8A]">{lockText(u.banned)}</span>}</span>
           {u.admin ? <ShieldCheck size={20} className="text-[#F59E0B]" aria-label="Quản trị viên" /> : <ChevronRight className={`shrink-0 text-slate-400 ${open === u.id ? "rotate-90" : ""}`} />}
         </button>
-        {open === u.id && <Punish target={{ uid: u.id }} locked={u.banned > Date.now()} onDone={() => list.load(0)} />}
+        {open === u.id && <><Punish target={{ uid: u.id }} locked={u.banned > Date.now()} onDone={() => list.load(0)} /><ResetCode target={{ uid: u.id }} label="Tạo mã đặt lại mật khẩu" /></>}
       </li>
     )}</Pages>
   </>;
@@ -1028,8 +1152,8 @@ function Admin({ onClose }) {
     <div className="absolute inset-0 z-40 bg-[#090D16]" role="dialog" aria-label="Quản trị">
       <Screen top={<TopBar title="Quản trị" onBack={onClose} />}>
         <div className="flex flex-col gap-3 pb-4">
-          <Segment label="Mục" value={tab} options={[["flags", "Báo cáo"], ["users", "Người chơi"], ["logs", "Nhật ký"]]} onChange={setTab} />
-          {tab === "flags" ? <AdminFlags /> : tab === "users" ? <AdminUsers /> : <AdminLogs />}
+          <Segment label="Mục" value={tab} options={[["flags", "Báo cáo"], ["resets", "Mật khẩu"], ["users", "Người chơi"], ["logs", "Nhật ký"]]} onChange={setTab} />
+          {tab === "flags" ? <AdminFlags /> : tab === "resets" ? <AdminResets /> : tab === "users" ? <AdminUsers /> : <AdminLogs />}
         </div>
       </Screen>
     </div>
@@ -1610,7 +1734,7 @@ export default function KeGianLan() {
       {toast && <div className="absolute inset-x-0 top-16 z-40 flex justify-center pointer-events-none" role="status"><span className="rise sticker rounded-full bg-[#DCEBFC] text-[#0B0B0F] font-extrabold px-4 py-2 inline-flex items-center gap-2">{/chủ phòng/.test(toast) ? <Crown size={18} className="text-[#B45309]" /> : /xu$/.test(toast) ? <Coin size={22} /> : /^(Bạn đã hết|Chưa)/.test(toast) ? null : <Check size={18} />}{toast}</span></div>}
       {editing && <AccountSheet start={editing} onClose={() => setEditing("")} onSave={saveProfile} />}
       {report && view && <ReportSheet p={report} view={raw.current || view} onClose={() => setReport(null)} onSent={() => { mute(report, true); setReport(null); setToast("Đã gửi báo cáo và ẩn người này"); setTimeout(() => setToast(""), 4000); }} />}
-      {admin && <Admin onClose={() => setAdmin(false)} />}
+      {admin && <Admin onClose={() => { setAdmin(false); Cloud.refresh(); }} />}
       {settings && <SettingsSheet onAdmin={CLOUD && screen !== "room" && own.get("admin", false) ? () => { setSettings(false); setAdmin(true); } : null} playing={screen === "room" && phase !== "LOBBY" && phase !== "END_GAME"} onProfile={() => { setSettings(false); if (acct === "guest") online(() => setEditing("guest")); else openAccount(); }} prefs={prefs} setPref={setPref} onClose={() => setSettings(false)} onRules={() => { setSettings(false); setRules(true); }} onLeave={screen === "room" ? () => { setSettings(false); askLeave(); } : null} onIntro={screen === "home" ? () => { setSettings(false); setIntro("gate"); runIntro(); } : null} />}
       {rules && <Rules game={view?.game} onClose={() => setRules(false)} />}
       {dev && <Developer onClose={() => setDev(false)} />}

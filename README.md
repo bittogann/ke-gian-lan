@@ -74,6 +74,7 @@ Tải lên GitHub y như lần đầu: kéo hết nội dung thư mục mới v�
 - **Bản mới bị lỗi:** mở Worker, mục **Deployments**, chọn bản trước rồi quay lại bản đó. Chỉ lùi code, dữ liệu giữ nguyên.
 - **Dữ liệu bị hỏng:** Cloudflare tự lưu lịch sử cơ sở dữ liệu, gói miễn phí lùi được về bất kỳ phút nào trong 7 ngày gần nhất: `npx wrangler d1 time-travel restore ke-gian-lan --timestamp=2026-12-25T06:00:00Z`. Lệnh này ghi đè dữ liệu hiện tại. Đừng xóa cơ sở dữ liệu, vì xóa thì lịch sử cũng mất.
 - **Muốn giữ bản sao lâu hơn:** `npx wrangler login` rồi `npm run backup`. Tệp tải về có thông tin tài khoản, giữ kín, không đưa lên GitHub.
+- **Người chơi quên mật khẩu:** họ bấm **Đăng nhập**, **Quên mật khẩu?** rồi để lại Zalo hoặc Facebook. Bạn mở **Cài đặt**, **Quản trị**, **Mật khẩu**, hỏi lại vài điều để chắc đúng chủ, bấm **Tạo mã** rồi chép lời nhắn gửi cho họ. Ai nhắn thẳng cho bạn thì tìm họ ở mục **Người chơi** và bấm **Tạo mã đặt lại mật khẩu**. Mã dùng một lần, hết hạn sau 24 giờ. Yêu cầu và cách liên lạc tự xóa sau 7 ngày nếu không xử lý.
 - **Quên mật khẩu quản trị:** đổi `ADMIN_PASSWORD` thành giá trị mới rồi đăng nhập bằng giá trị đó.
 - **Kiểm tra bản đang chạy:** `npm run check -- https://dia-chi-cua-game`
 
