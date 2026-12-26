@@ -24,6 +24,7 @@ import {
   Coin, GhostForm, Ranking, Segment, TossLayer, TossRow,
 } from "./chung.jsx";
 import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
+import { FAST } from "../game/draw-config.js";
 import { DrawGame, DrawRules, DrawScene, DrawSetup } from "./HoaSi.jsx";
 import { Ink } from "./bang-ve.js";
 import { WolfScene } from "./vai.jsx";
@@ -39,7 +40,7 @@ import { Confetti } from "./chuyen-dong.jsx";
 const GAMES = {
   spy: { name: "Gián Điệp", from: 3, about: "Ai đang cầm từ khóa khác cả bàn?", Art: Hero, bg: "#0A56C2" },
   wolf: { name: "Ma Sói", from: 5, about: "Đêm Sói cắn, ngày cả làng truy tìm.", Art: WolfScene, bg: "#141C4A" },
-  draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Một người vẽ, cả phòng thi nhau đoán.", Art: DrawScene, bg: "#0B7A55" },
+  draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Vẽ cho cả phòng đoán, hoặc thi vẽ chấm sao.", Art: DrawScene, bg: "#0B7A55" },
 };
 const gameName = (view) => GAMES[view?.game]?.name || GAMES.spy.name;
 
@@ -550,6 +551,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
     setTimeout(() => setCopied(""), 2200);
   };
   const kit = KITS[view.game] || SpySetup;
+  const min = kit.minFor?.(s) ?? kit.min;
   const { main, more } = kit.summary({ s, n, isHost, hint });
   const practice = view.players.some((p) => p.bot) && view.players.filter((p) => !p.bot).length < COINS.people;
   const [swap, setSwap] = useState(false);
@@ -563,8 +565,8 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
       foot={<><LobbyChat view={view} me={me} ctl={ctl} />{isHost ? <>
         {(ctl.keyError || view.error) && <Alert onClose={() => ctl.clearError()}>{ctl.keyError || view.error}</Alert>}
         {view.needKey && <OwnKey value={apiKey} onChange={setApiKey} />}
-        {live < kit.min && kit.noBots ? <Btn disabled><Users size={22} />Cần thêm {kit.min - live} người để bắt đầu</Btn>
-          : live < kit.min ? <Btn kind="green" onClick={() => ctl.act("BOTS", kit.nice - n)}><BotIcon size={22} />Thêm {kit.nice - n} bot để chơi luôn</Btn>
+        {live < min && kit.noBots ? <Btn disabled><Users size={22} />Cần thêm {min - live} người để bắt đầu</Btn>
+          : live < min ? <Btn kind="green" onClick={() => ctl.act("BOTS", kit.nice - n)}><BotIcon size={22} />Thêm {kit.nice - n} bot để chơi luôn</Btn>
           : <Btn disabled={view.busy} onClick={() => ctl.start()}><Sparkles size={22} />Bắt đầu ván mới</Btn>}
       </> : <>
         {view.error && <Alert>{view.error}</Alert>}
@@ -576,15 +578,16 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
           <span className="flex-1"><span className="block text-[13px] font-semibold text-[#CFE4FC]">{copied || "Mã phòng, chạm để mời"}</span><span className="comic text-[34px] tracking-[.18em]" data-testid="code">{view.code}</span></span>
           {link ? <Share2 /> : <Copy />}
         </button>
-        {s.open && live < kit.min && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="waiting">Cần thêm {kit.min - live} người. Ai bấm Chơi nhanh sẽ vào phòng này.</p>}
+        {s.open && live < min && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="waiting">Cần thêm {min - live} người. Ai bấm Chơi nhanh sẽ vào phòng này.</p>}
         <div className="shrink-0 flex gap-3 mx-1">
           <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" onClick={onFriends}><UserPlus size={20} />Mời bạn bè</Btn>
-          {isHost && !kit.noBots && live >= kit.min && n < MAX_PLAYERS && <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" disabled={view.busy} onClick={() => ctl.act("BOTS", 1)}><BotIcon size={20} />Thêm bot</Btn>}
+          {isHost && !kit.noBots && live >= min && n < MAX_PLAYERS && <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" disabled={view.busy} onClick={() => ctl.act("BOTS", 1)}><BotIcon size={20} />Thêm bot</Btn>}
         </div>
         <div className="shrink-0 flex items-center justify-between gap-3 px-1 -mb-2" data-testid="game">
           <span className="comic text-[30px] leading-tight">{gameName(view)}</span>
           {isHost && <button type="button" onClick={() => setSwap(true)} className="min-h-[44px] font-bold text-[#F59E0B]">Đổi game</button>}
         </div>
+        {kit.Mode && isHost && <kit.Mode s={s} set={ctl.settings} />}
         <Grid compact players={view.players} me={me} onKick={isHost ? ctl.kick : null} tag={(p) => (p.score ? `${p.score} điểm` : "")} />
         {practice && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="practice">Ván có bot cần từ 3 người thật mới tính xếp hạng và xu.</p>}
         {view.games > 0 && (
@@ -1471,9 +1474,9 @@ export default function KeGianLan() {
     ctl.act("BUSY", { on: true });
     try {
       if (view.game === "draw") {
-        const need = view.players.filter((p) => p.connected).length * view.settings.rounds + 2;
+        const need = (view.settings.mode === "rate" ? 1 : view.players.filter((p) => p.connected).length) * view.settings.rounds + 2;
         const used = local.get("usedDraw", []);
-        const list = await generateWords({ key: apiKey, hint: hint.trim(), used, need, n: Math.min(60, need * 2) });
+        const list = await generateWords({ key: apiKey, hint: hint.trim(), fast: view.settings.drawSec <= FAST, used, need, n: Math.min(60, Math.max(12, need * 2)) });
         local.set("usedDraw", [...used, ...list].slice(-300));
         ctl.act("DEAL", { hint: hint.trim(), words: list });
       } else ctl.act("DEAL", await generatePair({ key: apiKey, hint: hint.trim(), used: local.get("usedWords", []), remember: (list) => local.set("usedWords", list) }));

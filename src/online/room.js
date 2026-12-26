@@ -84,6 +84,8 @@ export class Room extends DurableObject {
     game.dirty = false;
     if (game.soft) this.later(); else this.store();
     this.broadcast();
+    const up = game.unveil?.(); // bức tranh vừa được đưa ra cho cả phòng
+    if (up) this.sockets().forEach((ws) => { if (ws.deserializeAttachment()?.id) send(ws, { t: "LIVE", d: up }); });
     this.publish();
     if (r.pending.length) this.ctx.waitUntil(this.settle());
     await this.schedule();
@@ -287,7 +289,7 @@ export class Room extends DurableObject {
     game.back(id);
     send(ws, { t: "WELCOME", id, code: r.code, seq: r.seats[id].seq, build: BUILD });
     await this.commit();
-    const picture = this.game?.picture?.();
+    const picture = this.game?.picture?.(id);
     if (picture) send(ws, { t: "LIVE", d: picture });
   }
   /** Kết nối đã đóng hoặc đã chết. */

@@ -49,10 +49,10 @@ const jobs = {
     } catch (e) { return noWords(e); }
   },
   /** Nghĩ từ để vẽ cho cả ván. extra: xin thêm giữa ván, không tính là ván mới. Trả về { words } hoặc { error, keyUntil }. */
-  async words({ hint, used, n, need, extra }, { env, who, take }) {
+  async words({ hint, fast, used, n, need, extra }, { env, who, take }) {
     const full = !extra && await spent(who, take);
     if (full) return full;
-    try { return { words: await makeWords(env.AI, { hint, used, n, need }) }; } catch (e) { return noWords(e); }
+    try { return { words: await makeWords(env.AI, { hint, fast, used, n, need }) }; } catch (e) { return noWords(e); }
   },
   /** Lấy một món khỏi kho của người ném. Một lệnh duy nhất nên bấm từ hai máy cùng lúc cũng không ném quá số đang có. */
   async pay({ uid, k }, { env }) {

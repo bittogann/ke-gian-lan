@@ -1,7 +1,7 @@
 /** Luật Họa Sĩ Tay Mơ: từng tình huống, rồi nhiều ván ngẫu nhiên có thao tác bậy. Đồng hồ giả, không cần máy chủ. */
 import { openGame, swapGame } from "../src/game/games.js";
 import { DrawEngine } from "../src/game/draw.js";
-import { INK_MAX, cleanWords, hintCount, ink, judge, maskOf } from "../src/game/draw-config.js";
+import { INK_MAX, average, cleanWords, hintCount, ink, judge, maskOf } from "../src/game/draw-config.js";
 import { makeWords } from "../src/game/ai.js";
 
 let now = 1.7e12;
@@ -14,7 +14,7 @@ function deal(n = 4, set = {}) {
   for (let i = 0; i < n; i++) e.addPlayer({ name: `Bạn ${i}`, avatar: i, pid: `tk${i}` });
   e.setSettings(set);
   e.act(e.g.players[0].id, "DEAL", { words: WORDS });
-  must(e.g.phase === "PICK", "không bắt đầu được");
+  must(e.g.phase === (set.mode === "rate" ? "PAINT" : "PICK"), "không bắt đầu được");
   return e;
 }
 const others = (e) => e.g.players.filter((p) => p.id !== e.g.drawer);
@@ -48,6 +48,20 @@ const cases = {
   "Đổi game: bot rời phòng, người và điểm còn nguyên"() { const e = openGame("spy", null, "ABCDE"); e.addPlayer({ name: "An" }); e.addPlayer({ name: "Bình" }); e.g.players[1].score = 7; e.act(e.g.players[0].id, "BOTS", 3); must(e.g.players.length === 5, "không thêm được bot"); const d = swapGame(e, "draw"); must(d.kind === "draw" && d.g.players.length === 2 && d.g.players[1].score === 7, "đổi game sai"); d.act(d.g.players[0].id, "BOTS", 3); d.botsThink(); must(d.g.players.length === 2, "bot vào được"); d.act(d.g.players[0].id, "THINK", ""); must(d.g.busy && d.events.at(-1).name === "words", "không nhờ AI"); d.done(d.g.job, { words: WORDS }); must(d.g.phase === "PICK", "có từ mà không bắt đầu"); d.act(d.g.drawer, "PICK", 0); must(!swapGame(d, "spy").g.word, "từ lọt sang game khác"); },
   "Hết từ thì dùng lại từ chưa ai vẽ, và chỉ nhờ AI thêm một lần"() { const e = new DrawEngine(null, "ABCDE"); for (let i = 0; i < 4; i++) e.addPlayer({ name: `B ${i}` }); e.setSettings({ rounds: 3 }); e.act(e.g.players[0].id, "DEAL", { words: WORDS.slice(0, 13) }); const drawn = []; while (e.g.phase !== "END_GAME") { if (e.g.phase === "PICK") { e.act(e.g.drawer, "PICK", 0); drawn.push(e.g.word); } next(e); } must(drawn.length === 12 && new Set(drawn).size === 12, `vẽ ${drawn.length} tranh, ${new Set(drawn).size} từ khác nhau`); must(e.events.filter((x) => x.t === "job").length <= 1, "nhờ AI quá nhiều"); },
   "Ván sau dùng tiếp từ còn dư"() { const e = deal(2, { rounds: 1 }); while (e.g.phase !== "END_GAME") next(e); e.events = []; e.act(e.g.players[0].id, "THINK", ""); must(e.g.phase === "PICK" && !e.events.some((x) => x.name === "words" && !x.data.extra), "gọi AI dù còn từ"); },
+  "Thi Vẽ: cùng vẽ, tranh giấu tên, chấm sao, tính điểm"() {
+    const e = deal(4, { mode: "rate", rounds: 1, drawSec: 20 }); const ps = e.g.players; const w = e.g.word; must(ps.every((p) => e.viewFor(p.id).word === w && !e.secret(p).choices), "không ra đề chung");
+    ps.slice(0, 3).forEach((p, i) => { const r = e.live(p.id, { k: key(e), l: [{ s: [i + 1, 0], p: [i, i] }] }); must(!r.to && !r.back, "nét vẽ lọt ra ngoài lúc đang vẽ"); must(e.picture(p.id).all[0].s[0] === i + 1, "nối lại không có tranh của mình"); });
+    ps.forEach((p) => e.act(p.id, "READY", true)); must(e.g.phase === "HANG", "ai cũng xong mà còn chờ"); must(e.live(ps[0].id, { k: key(e), l: [{ e: 1 }] }), "nét cuối tới muộn bị bỏ"); next(e);
+    must(e.g.phase === "RATE" && e.g.wall.length === 3, "tranh trắng cũng đem chấm"); const saved = structuredClone([e.save(), e.saveInk()]); const f = openGame("draw", saved[0], "ABCDE"); f.loadInk(saved[1]); must(f.picture().all.length === 1, "mất tranh khi dựng lại");
+    const seenAt = new Set();
+    while (e.g.phase === "RATE") { const x = e.g.wall[e.g.at]; const no = x.no; const up = e.unveil(); must(up.k === `${key(e)}|${no}` && up.all.length === 1 && !e.unveil(), "không treo tranh"); seenAt.add(no); const v = JSON.stringify([e.view().pic, up, e.view().show]); must(ps.every((p) => !v.includes(p.id)), "lộ tên người vẽ"); must(ps.filter((p) => e.secret(p).mine).map((p) => p.id).join() === x.id, "báo sai tranh của ai"); e.act(x.id, "STAR", { no, n: 5 }); must(!x.stars[x.id], "tự chấm được tranh mình"); const n = 1 + ps.findIndex((p) => p.id === x.id); for (const bad of [0, 6, 2.5, "3"]) e.act(ps[3].id, "STAR", { no, n: bad }); e.act(ps[3].id, "STAR", { no: no + 1, n: 1 }); must(!x.stars[ps[3].id], "nhận sao bậy"); ps.filter((p) => p.id !== x.id).forEach((p) => e.act(p.id, "STAR", { no, n: n + 2 })); }
+    must(seenAt.size === 3 && e.g.phase === "SHOW" && e.g.show.by === ps[2].id && ps.map((p) => p.pts).join() === "180,240,300,0", `điểm: ${ps.map((p) => p.pts)}`); must(e.unveil().k.endsWith("|xong"), "không gửi tranh đẹp nhất"); next(e); must(e.g.phase === "END_GAME" && ps[2].won && ps[2].gain === 3 && e.g.end.titles.some((t) => t.k === "gold" && t.id === ps[2].id), "kết thúc sai");
+  },
+  "Thi Vẽ: bỏ tranh bậy, người bị mời ra thì tranh gỡ xuống"() {
+    const e = deal(5, { mode: "rate", rounds: 1 }); e.g.players.forEach((p) => e.live(p.id, { k: key(e), l: [stroke] })); next(e); next(e); let x = e.g.wall[e.g.at];
+    others(e).filter((p) => p.id !== x.id).slice(0, 3).forEach((p) => e.act(p.id, "SKIP")); must(x.bad && e.g.at === 1, "quá nửa mà không bỏ"); x = e.g.wall[1]; const y = e.g.wall[2]; const h = e.g.players.find((p) => p.host); if (x.id === h.id) e.crown(e.find(y.id)); e.act(e.g.players.find((p) => p.host).id, "KICK", x.id); must(e.g.wall[e.g.at] === y && e.g.wall.length === 4 && e.unveil().k.endsWith(`|${y.no}`), "tranh người bị mời ra vẫn treo"); while (e.g.phase === "RATE") next(e); must(e.g.show.rows.length === 4 && e.g.show.by === null && e.g.players.every((p) => !p.pts), "không ai chấm mà có điểm");
+  },
+  "Thi Vẽ cần 3 người, một người chấm ác ý không kéo lệch"() { const e = new DrawEngine(null, "ABCDE"); e.addPlayer({ name: "A" }); e.addPlayer({ name: "B" }); e.setSettings({ mode: "rate" }); e.act(e.g.players[0].id, "THINK", ""); must(!e.g.busy && /3 người/.test(e.g.error), "2 người vẫn mở được"); e.setSettings({ mode: "bậy" }); must(e.g.settings.mode === "rate", "nhận chế độ lạ"); must(average([5, 5, 5, 4, 1]) === 14 / 3 && average([5, 1]) === 3 && average([]) === 0, "tính sao sai"); },
 };
 
 let bad = 0;
@@ -64,7 +78,7 @@ for (const [name, run] of Object.entries(cases)) try { run(); console.log("  Đ�
 const GAMES = Number(process.env.VAN) || 80;
 let turns = 0;
 for (let g = 0; g < GAMES && bad < 5; g++) try {
-  let e = deal(2 + R(9), { rounds: 1 + R(3), drawSec: 40, hints: R(4) });
+  let e = deal(3 + R(8), { rounds: 1 + R(3), drawSec: 40, hints: R(4), mode: g % 2 ? "rate" : "guess" });
   let steps = 0;
   while (e.g.phase !== "END_GAME") {
     must(++steps < 6000, `kẹt ở ${e.g.phase}`);
@@ -73,16 +87,18 @@ for (let g = 0; g < GAMES && bad < 5; g++) try {
     const x = R(100);
     if (x < 30) e.act(p.id, "GUESS", R(4) ? WORDS[R(WORDS.length)] : e.g.word || "gì");
     else if (x < 40) e.act(p.id, "PICK", R(5) - 1);
-    else if (x < 60) e.live(e.g.drawer, { k: key(e), l: [R(3) ? stroke : { u: 1 }] });
+    else if (x < 50 && g % 2) { if (e.g.phase === "RATE") e.act(p.id, "STAR", { no: e.g.wall[e.g.at].no, n: R(7) }); else e.act(p.id, "READY", R(3) > 0); }
+    else if (x < 60) e.live(e.g.drawer || p.id, { k: key(e), l: [R(3) ? stroke : { u: 1 }] });
     else if (x < 62) e.act(p.id, "SKIP");
     else if (x < 64) e.drop(p.id);
     else if (x < 70) { const q = e.g.players.find((y) => !y.connected); if (q) e.back(q.id); }
     else if (x < 71) e.leave(p.id);
     else if (x < 72 && e.g.players.length < 12) e.addPlayer({ name: `Mới ${steps}` });
     else if (x < 74) e.act(p.id, ["THROW", "VOTE", "THINK", "GAME", "LOBBY", "BOTS", "SETTINGS"][R(7)], [null, {}, "x", 9][R(4)]);
-    else if (x < 76) { const s = structuredClone([e.save(), e.saveInk() || { k: key(e), all: e.ink }]); e = openGame("draw", s[0], "ABCDE"); e.loadInk(s[1]); e.woke(); }
+    else if (x < 76) { const s = structuredClone([e.save(), e.saveInk() || { k: key(e), all: e.ink, many: e.inks }]); e = openGame("draw", s[0], "ABCDE"); e.loadInk(s[1]); e.woke(); }
     if (e.g.players.length && !e.g.players.some((y) => y.connected)) e.back(e.g.players[0].id);
     e.botsThink(); e.tick(now);
+    if (e.g.phase === "RATE") { const v = e.view(); must(!v.drawer && !v.show && e.picture() && e.g.players.filter((q) => e.secret(q).mine).length <= 1, "lộ người vẽ lúc chấm"); }
     if (e.g.phase === "DRAW") { turns++; for (const q of e.g.players) if (q.id !== e.g.drawer && !q.knows) { const v = e.viewFor(q.id); must(!e.secret(q).word && !v.show && v.chat.every((c) => c.id === q.id || c.sys || c.t !== e.g.no || !judge(e.g.word, c.text)), "lộ đáp án"); } }
   }
   e.view(); must(e.g.end.titles.length === new Set(e.g.end.titles.map((t) => t.id)).size, "một người hai danh hiệu");

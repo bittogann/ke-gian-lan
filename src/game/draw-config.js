@@ -3,14 +3,21 @@ import { hasBad } from "./filter.js";
 import { MAX_WORDS, norm } from "./config.js";
 
 const MIN_DRAW = 2; // số người tối thiểu
+const MIN_RATE = 3; // Thi Vẽ cần thêm một người, để mỗi tranh có ít nhất hai người chấm
+/** Hai chế độ: guess một người vẽ cả phòng đoán, rate cả phòng cùng vẽ một từ rồi chấm sao tranh của nhau. */
+const MODES = { guess: "Đoán Tranh", rate: "Thi Vẽ" };
+/** Nút chọn nhanh chủ đề. Chỉ là tên chủ đề gửi cho AI, từ để vẽ luôn do AI nghĩ. */
+const TOPICS = ["Con vật", "Đồ ăn", "Đồ trong nhà", "Nghề nghiệp", "Thể thao", "Xe cộ", "Thiên nhiên", "Truyện cổ tích"];
+const STARS = 5;
 /** Giây của từng chặng. Thời gian vẽ chỉnh được trong phòng chờ. */
-const DT = { pick: 15, show: 8 };
+const DT = { pick: 15, show: 8, hang: 3, rate: 10, result: 12 };
 const AWAY_MS = 12000; // người vẽ mất kết nối quá chừng này thì sang lượt người khác
-const DRAW_SECONDS = [40, 60, 80, 100, 120, 180];
+const DRAW_SECONDS = [20, 30, 40, 60, 80, 100, 120, 180];
+const FAST = 40; // vẽ trong chừng này giây trở xuống thì nhờ AI nghĩ từ thật dễ vẽ
 const MAX_ROUNDS = 5;
 const MAX_HINTS = 3;
 const CHOICES = 3; // số từ người vẽ được chọn
-const DRAW_DEFAULTS = { rounds: 2, drawSec: 80, hints: 2, open: true };
+const DRAW_DEFAULTS = { mode: "guess", rounds: 2, drawSec: 80, hints: 2, open: true };
 const WORD_CHARS = 20;
 const GUESS_CHARS = 40;
 const GUESS_GAP = 500; // mỗi người cách nhau chừng này giữa hai lần đoán
@@ -109,12 +116,24 @@ const maskOf = (word, shown = []) => [...word].map((c, i) => (c === " " || shown
 /** Số chữ được mở cho từ này: từ ngắn thì mở ít hơn, để không lộ gần hết. */
 const hintCount = (word, max) => Math.min(max, Math.floor([...word.replace(/ /g, "")].length / 3));
 
+/** Số sao của một bức tranh. Từ 5 người chấm trở lên thì bỏ một điểm cao nhất và một điểm thấp nhất, để một người chấm ác ý không kéo lệch được. */
+function average(stars) {
+  const list = [...stars].sort((a, b) => a - b);
+  const kept = list.length >= 5 ? list.slice(1, -1) : list;
+  return kept.length ? kept.reduce((s, n) => s + n, 0) / kept.length : 0;
+}
+/** 4.25 thành "4,3". */
+const starText = (n) => (Math.round(n * 10) / 10).toString().replace(".", ",");
+
 /** Danh hiệu cuối ván. */
 const DRAW_TITLES = {
   eye: { name: "Mắt Thần", say: (n) => `Đoán trúng ${n} hình` },
   flash: { name: "Nhanh Như Chớp", say: (n) => `Đoán ra đầu tiên ${n} lần` },
   master: { name: "Họa Sĩ Thật", say: (n) => `${n} lượt đoán ra tranh` },
   riddle: { name: "Nét Vẽ Bí Ẩn", say: (n) => (n > 1 ? `${n} tranh không ai hiểu` : "Có tranh không ai hiểu") },
+  gold: { name: "Cây Cọ Vàng", say: (n) => `${n} lần có tranh đẹp nhất` },
+  sweet: { name: "Dễ Tính", say: (n) => `Chấm trung bình ${starText(n)} sao` },
+  strict: { name: "Khó Tính", say: (n) => `Chấm trung bình ${starText(n)} sao` },
 };
 
-export { AWAY_MS, BOARD, CHOICES, COLORS, COLOR_NAMES, DRAW_DEFAULTS, DRAW_SECONDS, DRAW_TITLES, DT, GUESS_CHARS, GUESS_GAP, INK_MAX, MAX_HINTS, MAX_ROUNDS, MIN_DRAW, SIZES, cleanWords, hintCount, ink, judge, maskOf };
+export { AWAY_MS, BOARD, CHOICES, COLORS, COLOR_NAMES, DRAW_DEFAULTS, DRAW_SECONDS, DRAW_TITLES, DT, FAST, GUESS_CHARS, GUESS_GAP, INK_MAX, MAX_HINTS, MAX_ROUNDS, MIN_DRAW, MIN_RATE, MODES, SIZES, STARS, TOPICS, average, cleanWords, hintCount, ink, judge, maskOf, starText };

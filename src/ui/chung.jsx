@@ -741,6 +741,7 @@ function TossLayer({ view, me }) {
     const spot = (id) => {
       for (const tile of document.querySelectorAll(`[data-who="${id}"]`)) {
         const face = tile.querySelector("svg[viewBox='0 -4 100 104']");
+        if (!face) continue;
         const r = face.getBoundingClientRect();
         const x = r.left + r.width / 2;
         const y = r.top + r.height / 2;

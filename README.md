@@ -83,7 +83,7 @@ Cần Node.js 22 trở lên.
     npm install
     npm run dev        # mở http://localhost:8787
     npx playwright-core install chromium   # một lần, để chạy bài thử bằng trình duyệt
-    npm test           # khoảng 5 phút; máy Mac/Windows đặt biến CHROMIUM nếu trình duyệt nằm chỗ khác
+    npm test           # khoảng 8 phút; máy Mac/Windows đặt biến CHROMIUM nếu trình duyệt nằm chỗ khác
 
 ## AI tạo từ khóa
 
@@ -109,8 +109,10 @@ Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` 
 
 ## Họa Sĩ Tay Mơ
 
-Mỗi lượt có ba bước: người vẽ chọn 1 trong 3 từ, cả phòng đoán, rồi hiện đáp án. Từ do AI nghĩ một lần đầu ván, không có danh sách soạn sẵn.
+Có hai chế độ, chọn ở phòng chờ (`settings.mode`). **Đoán Tranh** (`guess`): mỗi lượt có ba bước, người vẽ chọn 1 trong 3 từ, cả phòng đoán, rồi hiện đáp án. Từ do AI nghĩ một lần đầu ván, không có danh sách soạn sẵn.
 
+- **Thi Vẽ** (`rate`), từ 3 người: cả phòng cùng vẽ một từ, rồi xem từng tranh giấu tên và chấm 1 tới 5 sao, cuối vòng mới công bố ai vẽ. Mỗi vòng dùng một từ. Nét vẽ chỉ gửi về máy chủ, tới lúc chấm mới đưa ra (`unveil()` trong `draw.js`). Cách tính sao ở `average()`.
+- **Chủ đề:** nút chọn nhanh là `TOPICS` (`draw-config.js`), chỉ là tên chủ đề gửi cho AI. Vẽ từ `FAST` giây trở xuống thì AI được nhờ nghĩ từ dễ vẽ hơn.
 - **Nét vẽ** không đi theo đường của các thao tác khác. Máy người vẽ gộp nét, cứ khoảng 0,2 giây gửi một lần (`live()` trong `link.js`), phòng chuyển thẳng cho các máy khác (`LIVE` trong `room.js`) và cất tranh vài giây một lần. Người vào sau hoặc nối lại nhận cả bức tranh.
 - **Đáp án** chỉ có trong gói tin của người vẽ và người đã đoán ra. Lời đoán gần đúng chỉ người gõ thấy. So đáp án ở `judge()` (`draw-config.js`): bỏ dấu và thiếu "con", "cái", "quả" vẫn đúng.
 - **Tranh bậy:** quá nửa số người đoán bấm cờ thì bỏ tranh, họa sĩ không có điểm. Chủ phòng mời ra được ngay giữa ván. Báo cáo không kèm hình vẽ.

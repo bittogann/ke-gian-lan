@@ -7,6 +7,8 @@
 import { BOARD, COLORS, SIZES, ink } from "../game/draw-config.js";
 
 const SEND_MS = 180; // gom nét chừng này mới gửi một gói, cho nhẹ máy chủ
+const SLOW_MS = 500; // Thi Vẽ không ai xem trực tiếp nên gửi thưa hơn
+const PACK = 3000; // số chữ tối đa của một gói, máy chủ không nhận gói quá 4.000
 const NEAR = 5; // điểm sát nhau hơn chừng này thì bỏ
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -56,11 +58,12 @@ const Ink = {
   raf: 0,
   out: [], // thao tác chưa gửi
   timer: 0,
+  slow: false,
   send: () => {}, // đặt lúc vào phòng
   onChange: () => {}, // số nét đổi: để bật tắt nút bỏ nét
 
   /** Sang lượt mới thì bắt đầu tranh trắng. */
-  use(k) { if (k !== this.k) this.reset(k, []); },
+  use(k) { if (k !== this.k) { this.flushAll(); this.reset(k, []); } },
   reset(k, ops) {
     clearTimeout(this.timer);
     Object.assign(this, { k, ops, out: [], timer: 0, broken: true });
@@ -90,18 +93,23 @@ const Ink = {
     const last = this.out[this.out.length - 1];
     if (op.m && last?.m && last.m.length < 400) last.m.push(...op.m); else this.out.push(op.m ? { m: [...op.m] } : op);
     if (op.u || op.x) this.redraw(); else this.paint(Infinity);
-    this.timer = this.timer || setTimeout(() => this.flush(), SEND_MS);
+    this.timer = this.timer || setTimeout(() => this.flush(), this.slow ? SLOW_MS : SEND_MS);
     this.onChange();
     return true;
   },
   flush() {
     clearTimeout(this.timer);
     this.timer = 0;
-    if (this.out.length) this.send({ k: this.k, l: this.out.splice(0, 60) });
+    if (this.out.length) {
+      let n = 1;
+      for (let size = JSON.stringify(this.out[0]).length; n < Math.min(60, this.out.length); n++) { size += JSON.stringify(this.out[n]).length; if (size > PACK) break; }
+      this.send({ k: this.k, l: this.out.splice(0, n) });
+    }
     if (this.out.length) this.timer = setTimeout(() => this.flush(), SEND_MS);
   },
+  flushAll() { while (this.out.length) this.flush(); clearTimeout(this.timer); this.timer = 0; },
   /** Nhấc tay và gửi nốt, lúc hết giờ. */
-  stop() { this.broken = true; this.flush(); },
+  stop() { this.broken = true; this.flushAll(); },
 
   /* Bút của mình */
   broken: true, // tranh vừa bị thay, nét đang kéo dở phải bỏ
@@ -186,6 +194,8 @@ const Ink = {
     small.getContext("2d").drawImage(this.ctx.canvas, 0, 0, 480, 400);
     this.shots.push({ k, ...info, url: small.toDataURL("image/jpeg", 0.8) });
   },
+  /** Ghi thêm thông tin cho các tranh có khóa bắt đầu bằng k; info trả về null thì bỏ tranh đó. */
+  label(k, info) { this.shots = this.shots.map((s) => { if (!s.k.startsWith(k)) return s; const more = info(s.k.slice(k.length)); return more && { ...s, ...more }; }).filter(Boolean); },
   drop(k) { this.shots = this.shots.filter((s) => s.k !== k); },
 };
 

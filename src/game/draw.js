@@ -1,7 +1,10 @@
 /*
- * Luật chơi Họa Sĩ Tay Mơ: một người vẽ, cả phòng đoán. Chạy trên máy chủ, không biết gì về mạng hay lưu trữ. Phần chung ở table.js.
+ * Luật chơi Họa Sĩ Tay Mơ, hai chế độ (settings.mode). Chạy trên máy chủ, không biết gì về mạng hay lưu trữ. Phần chung ở table.js.
  *
- * Một lượt: PICK (người vẽ chọn 1 trong 3 từ) → DRAW (vẽ và đoán) → SHOW (đáp án, điểm của lượt) → lượt người kế. Hết vòng cuối thì END_GAME.
+ * Đoán Tranh (guess), một lượt: PICK (người vẽ chọn 1 trong 3 từ) → DRAW (vẽ và đoán) → SHOW (đáp án, điểm của lượt) → lượt người kế. Hết vòng cuối thì END_GAME.
+ *
+ * Thi Vẽ (rate), một vòng: PAINT (cả phòng cùng vẽ một từ) → HANG (chờ nét cuối của các máy tới đủ) → RATE (xem từng tranh, chấm sao)
+ * → SHOW (kết quả của vòng) → vòng sau. Tranh lúc đang chấm không ghi tên: ai vẽ chỉ được nói với chính người đó, qua secret().
  *
  * Giữ bí mật: từ đang vẽ chỉ nằm trong secret() của người vẽ và người đã đoán ra. Lời đoán gần đúng và chuyện của những người đã biết
  * đáp án chỉ tới những ai được đọc, qua viewFor(). view() không bao giờ có các thứ đó khi đang vẽ.
@@ -10,16 +13,16 @@
  */
 import { censor } from "./filter.js";
 import { rnd, shuffle, uid } from "./config.js";
-import { AWAY_MS, CHOICES, DRAW_DEFAULTS, DRAW_SECONDS, DT, GUESS_CHARS, GUESS_GAP, MAX_HINTS, MAX_ROUNDS, MIN_DRAW, cleanWords, hintCount, ink, judge, maskOf } from "./draw-config.js";
+import { AWAY_MS, CHOICES, DRAW_DEFAULTS, DRAW_SECONDS, DT, FAST, GUESS_CHARS, GUESS_GAP, MAX_HINTS, MAX_ROUNDS, MIN_DRAW, MIN_RATE, MODES, STARS, average, cleanWords, hintCount, ink, judge, maskOf } from "./draw-config.js";
 import { Table, text, titler } from "./table.js";
 
 /** Tăng số này khi đổi cấu trúc dữ liệu của ván. Có chữ "draw" để bản chỉ biết hai game cũ không đọc nhầm. */
-const SCHEMA = "draw-1";
+const SCHEMA = "draw-2";
 const ASK = 60; // nhờ AI nhiều nhất chừng này từ một lần, đủ cho cả ván
-const playing = (phase) => phase === "PICK" || phase === "DRAW" || phase === "SHOW";
-const fresh = () => ({ inGame: true, isAlive: true, revealed: false, left: false, role: null, word: null, hits: 0, gain: 0, won: false, pts: 0, got: 0, knows: false, late: 0, st: { right: 0, first: 0, seen: 0, blank: 0 } });
+const playing = (phase) => ["PICK", "DRAW", "PAINT", "HANG", "RATE", "SHOW"].includes(phase);
+const fresh = () => ({ inGame: true, isAlive: true, revealed: false, left: false, role: null, word: null, hits: 0, gain: 0, won: false, pts: 0, got: 0, knows: false, ready: false, late: 0, st: { right: 0, first: 0, seen: 0, blank: 0, best: 0, gave: 0, given: 0 } });
 
-/** st: right số hình đoán trúng, first số lần đoán ra đầu tiên, seen số lượt người khác đoán ra tranh mình, blank số tranh không ai đoán ra. */
+/** st: right số hình đoán trúng, first số lần đoán ra đầu tiên, seen số lượt người khác đoán ra tranh mình, blank số tranh không ai đoán ra, best số lần tranh được nhiều sao nhất, gave số tranh đã chấm, given tổng sao đã cho. */
 function drawTitles(players) {
   const list = players.filter((p) => p.inGame && p.st);
   const { out, give } = titler(list);
@@ -28,6 +31,10 @@ function drawTitles(players) {
   give("flash", (p) => p.st.first > 1, (p) => p.st.first, by("first"));
   give("eye", (p) => p.st.right > 1, (p) => p.st.right, by("right"));
   give("riddle", (p) => p.st.blank > 0, (p) => p.st.blank, by("blank"));
+  const mean = (p) => p.st.given / p.st.gave;
+  give("gold", (p) => p.st.best > 0, (p) => p.st.best, by("best"));
+  give("sweet", (p) => p.st.gave > 2 && mean(p) >= 3.5, mean, (a, b) => mean(b) - mean(a));
+  give("strict", (p) => p.st.gave > 2 && mean(p) <= 2.5, mean, (a, b) => mean(a) - mean(b));
   return out;
 }
 
@@ -38,21 +45,25 @@ class DrawEngine extends Table {
   constructor(saved, code) {
     super(saved, code);
     this.g.players = this.g.players.filter((p) => !p.bot); // game này chưa có bot
-    this.ink = [];
+    this.ink = []; // tranh của người đang vẽ (Đoán Tranh)
+    this.inks = {}; // tranh của từng người (Thi Vẽ)
   }
+  get rate() { return this.g.settings.mode === "rate"; }
   blank(code) {
     return {
       ...super.blank(code),
-      pool: [], spare: [], theme: "", more: "", // từ chưa dùng, từ đã hiện ra mà không được chọn, chủ đề của chúng, việc đang nhờ AI nghĩ thêm
+      pool: [], spare: [], theme: "", fast: false, more: "", // từ chưa dùng, từ đã hiện ra mà không được chọn, chủ đề của chúng, việc đang nhờ AI nghĩ thêm
       order: [], turn: 0, no: 0, // no: lượt thứ mấy tính từ khi mở phòng, làm khóa cho tranh
       drawer: null, choices: [], word: "", shown: [], hintAt: [], skips: {}, show: null, keyUntil: 0,
+      wall: [], at: 0, // Thi Vẽ: các tranh đem chấm { no: số của tranh, không đổi khi có tranh bị gỡ, id, name, stars: { người chấm: số sao }, bad }, đang chấm tranh thứ mấy
     };
   }
-  reset() { return { order: [], turn: 0, drawer: null, choices: [], word: "", shown: [], hintAt: [], skips: {}, show: null, more: "" }; }
+  reset() { return { order: [], turn: 0, drawer: null, choices: [], word: "", shown: [], hintAt: [], skips: {}, show: null, more: "", wall: [], at: 0 }; }
   setSettings(patch) {
     const s = this.g.settings;
     if (!patch || typeof patch !== "object") return;
     if (typeof patch.open === "boolean") s.open = patch.open;
+    if (typeof patch.mode === "string" && Object.hasOwn(MODES, patch.mode)) s.mode = patch.mode;
     if (Number.isInteger(patch.rounds)) s.rounds = Math.min(MAX_ROUNDS, Math.max(1, patch.rounds));
     if (Number.isInteger(patch.hints)) s.hints = Math.min(MAX_HINTS, Math.max(0, patch.hints));
     if (DRAW_SECONDS.includes(patch.drawSec)) s.drawSec = patch.drawSec;
@@ -67,11 +78,13 @@ class DrawEngine extends Table {
     return {
       game: this.kind, rid: g.rid, gid: g.gid, code: g.code, phase: g.phase, round: g.round, games: g.games || 0, settings: { ...g.settings },
       chat: g.chat.filter((c) => open || !c.in || c.t !== g.no), emotes: [], throws: this.freshThrows(), talk: this.lobbyTalk(), enters: this.freshEnters(),
-      no: g.no, drawer: playing(g.phase) ? g.drawer : null, mask: g.phase === "DRAW" ? maskOf(g.word, g.shown) : "", show: g.phase === "SHOW" ? g.show : null,
-      skips: Object.keys(g.skips).length, skipNeed: g.phase === "DRAW" ? this.skipNeed() : 0,
+      no: g.no, theme: playing(g.phase) ? censor(g.theme) : "", word: this.rate && ["PAINT", "HANG", "RATE"].includes(g.phase) ? g.word : "", // Thi Vẽ: từ là đề chung, ai cũng biết
+      pic: g.phase === "RATE" ? { no: g.wall[g.at].no, at: g.at, of: g.wall.length, rated: Object.keys(g.wall[g.at].stars).length, need: this.guessers().length } : null,
+      drawer: playing(g.phase) && !this.rate ? g.drawer : null, mask: g.phase === "DRAW" ? maskOf(g.word, g.shown) : "", show: g.phase === "SHOW" ? g.show : null,
+      skips: Object.keys(g.skips).length, skipNeed: g.phase === "DRAW" || g.phase === "RATE" ? this.skipNeed() : 0,
       players: g.players.map((p) => ({
         id: p.id, pid: p.pid || "", bot: false, name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive, left: !!p.left,
-        pts: p.pts || 0, got: g.phase === "SHOW" ? p.got || 0 : 0, knows: g.phase === "DRAW" && !!p.knows,
+        pts: p.pts || 0, got: g.phase === "SHOW" ? p.got || 0 : 0, knows: g.phase === "DRAW" && !!p.knows, ready: g.phase === "PAINT" && !!p.ready,
         score: p.score, wins: p.wins || 0, rank: this.rank(p), up: over && p.was ? p.was - this.rank(p) : 0, role: null, gain: over ? p.gain : 0, won: over && !!p.won,
       })),
       end: over ? g.end : null, remain: g.deadline ? Math.max(0, g.deadline - Date.now()) : null, total: g.total,
@@ -91,7 +104,8 @@ class DrawEngine extends Table {
     const g = this.g;
     const me = { word: this.knows(p) ? g.word : "", clown: false };
     if (g.phase === "PICK" && p.id === g.drawer) me.choices = g.choices;
-    if (g.phase === "DRAW" && g.skips[p.id]) me.skip = true;
+    if ((g.phase === "DRAW" || g.phase === "RATE") && g.skips[p.id]) me.skip = true;
+    if (g.phase === "RATE") Object.assign(me, { mine: g.wall[g.at].id === p.id, stars: g.wall[g.at].stars[p.id] || 0 });
     return me;
   }
 
@@ -100,16 +114,33 @@ class DrawEngine extends Table {
   /** Nhận { k: khóa của lượt, l: [thao tác] } từ người vẽ. Trả về { to: gói cho những người khác, back: gói sửa lại cho người vẽ } hoặc null. */
   live(id, d) {
     const g = this.g;
-    if (g.phase !== "DRAW" || id !== g.drawer || d?.k !== this.key() || !Array.isArray(d.l) || d.l.length > 60) return null;
-    const ok = d.l.filter((op) => ink(this.ink, op));
+    if (d?.k !== this.key() || !Array.isArray(d.l) || d.l.length > 60) return null;
+    const all = g.phase === "PAINT" || g.phase === "HANG"; // Thi Vẽ: ai cũng vẽ, tranh giữ lại đây, chưa cho ai xem
+    if (all ? !this.find(id)?.isAlive : g.phase !== "DRAW" || id !== g.drawer) return null;
+    const mine = all ? (this.inks[id] = this.inks[id] || []) : this.ink;
+    const ok = d.l.filter((op) => ink(mine, op));
     if (ok.length) this.inkNew = true;
     // Có thao tác bị bỏ thì gửi lại cả tranh cho người vẽ, để hai bên không lệch nhau.
-    return { to: ok.length ? { k: d.k, l: ok } : null, back: ok.length < d.l.length ? this.picture() : null };
+    return { to: ok.length && !all ? { k: d.k, l: ok } : null, back: ok.length < d.l.length ? this.picture(id) : null };
   }
   /** Cả bức tranh, cho người vừa vào hoặc vừa nối lại. */
-  picture() { return this.g.phase === "DRAW" || this.g.phase === "SHOW" ? { k: this.key(), all: this.ink } : null; }
-  saveInk() { if (!this.inkNew) return null; this.inkNew = false; return { k: this.key(), all: this.ink }; }
-  loadInk(saved) { this.ink = saved?.k === this.key() && Array.isArray(saved.all) ? saved.all : []; }
+  picture(id) {
+    const { phase, wall, at, show } = this.g;
+    if (this.rate) {
+      if (phase === "PAINT") return { k: this.key(), all: this.inks[id] || [] };
+      if (phase === "RATE") return { k: `${this.key()}|${wall[at].no}`, all: this.inks[wall[at].id] || [] };
+      return phase === "SHOW" ? { k: `${this.key()}|xong`, all: this.inks[show.by] || [] } : null;
+    }
+    return phase === "DRAW" || phase === "SHOW" ? { k: this.key(), all: this.ink } : null;
+  }
+  /** Tranh vừa được đưa ra cho cả phòng xem, chỉ trả về một lần. room.js gửi ngay sau khi phát trạng thái. */
+  unveil() { if (!this.hung) return null; this.hung = false; return this.picture(); }
+  saveInk() { if (!this.inkNew) return null; this.inkNew = false; return { k: this.key(), all: this.ink, many: this.inks }; }
+  loadInk(saved) {
+    const same = saved?.k === this.key();
+    this.ink = same && Array.isArray(saved.all) ? saved.all : [];
+    this.inks = (same && saved.many) || {};
+  }
 
   /* Từ cho cả ván */
   orders(idle) {
@@ -130,16 +161,19 @@ class DrawEngine extends Table {
     };
   }
   /** Số lượt của cả ván với số người hiện có. */
-  turns() { return this.g.players.filter((p) => p.connected).length * this.g.settings.rounds; }
+  turns() { return (this.rate ? 1 : this.g.players.filter((p) => p.connected).length) * this.g.settings.rounds; }
+  /** Số người cần có để mở ván. Đang chơi mà vơi đi thì vẫn chơi tiếp tới khi còn dưới MIN_DRAW. */
+  min() { return this.rate ? MIN_RATE : MIN_DRAW; }
   think(hint) {
     const g = this.g;
+    const fast = g.settings.drawSec <= FAST;
     if (g.busy) return;
-    if (g.players.filter((p) => p.connected).length < MIN_DRAW) { g.error = `Cần ít nhất ${MIN_DRAW} người đang kết nối.`; this.commit(); return; }
+    if (g.players.filter((p) => p.connected).length < this.min()) { g.error = `Cần ít nhất ${this.min()} người đang kết nối.`; this.commit(); return; }
     const theme = text(hint, 60);
     // Ván trước còn dư từ cùng chủ đề thì dùng tiếp, đỡ một lần nhờ AI.
-    if (theme === g.theme && g.pool.length >= this.turns() + CHOICES - 1) { this.deal(); return; }
+    if (theme === g.theme && fast === g.fast && g.pool.length >= this.turns() + CHOICES - 1) { this.deal(); return; }
     this.setBusy(true, "", uid(8));
-    this.events.push({ t: "job", id: g.job, name: "words", data: { hint: theme, used: g.used, n: Math.min(ASK, Math.max(12, this.turns() * CHOICES)), need: this.turns() + CHOICES - 1 } });
+    this.events.push({ t: "job", id: g.job, name: "words", data: { hint: theme, fast, used: g.used, n: Math.min(ASK, Math.max(12, this.turns() * CHOICES)), need: this.turns() + CHOICES - 1 } });
     this.asked = theme;
   }
   done(id, result) {
@@ -155,7 +189,7 @@ class DrawEngine extends Table {
     const g = this.g;
     const words = cleanWords((Array.isArray(raw) ? raw : []).slice(0, 100), g.used);
     if (words.length < CHOICES) { this.setBusy(false, "Các từ AI vừa nghĩ không dùng được. Bấm thử lại nhé."); return; }
-    Object.assign(g, { pool: shuffle(words), spare: [], theme });
+    Object.assign(g, { pool: shuffle(words), spare: [], theme, fast: g.settings.drawSec <= FAST });
     this.deal();
   }
 
@@ -165,10 +199,10 @@ class DrawEngine extends Table {
     Object.assign(g, { busy: false, error: "", job: "" });
     this.keep((p) => p.connected);
     this.ensureHost(Date.now());
-    if (g.players.length < MIN_DRAW) { Object.assign(g, { phase: "LOBBY", error: `Cần ít nhất ${MIN_DRAW} người đang kết nối.` }); this.commit(); return; }
+    if (g.players.length < this.min()) { Object.assign(g, { phase: "LOBBY", error: `Cần ít nhất ${this.min()} người đang kết nối.` }); this.commit(); return; }
     g.players.forEach((p) => Object.assign(p, fresh()));
-    Object.assign(g, { ...this.reset(), gid: g.gid + 1, began: Date.now(), chat: [], throws: [], end: null, round: 1, order: shuffle(g.players.map((p) => p.id)), turn: -1 });
-    this.nextTurn();
+    Object.assign(g, { ...this.reset(), gid: g.gid + 1, began: Date.now(), chat: [], throws: [], end: null, round: this.rate ? 0 : 1, order: this.rate ? [] : shuffle(g.players.map((p) => p.id)), turn: -1 });
+    if (this.rate) this.nextPaint(); else this.nextTurn();
   }
   nextTurn() {
     const g = this.g;
@@ -195,7 +229,7 @@ class DrawEngine extends Table {
     const left = (g.settings.rounds - g.round) * this.alive().length + g.order.length - g.turn - 1;
     if (g.more || g.pool.length + g.spare.length >= left) return;
     g.more = `ve-${uid(8)}`;
-    this.events.push({ t: "job", id: g.more, name: "words", data: { hint: g.theme, used: [...g.used, ...g.pool, ...g.choices], n: Math.min(ASK, left * 2), need: 1, extra: true } });
+    this.events.push({ t: "job", id: g.more, name: "words", data: { hint: g.theme, fast: g.fast, used: [...g.used, ...g.pool, ...g.choices], n: Math.min(ASK, left * 2), need: 1, extra: true } });
   }
   pick(i) {
     const g = this.g;
@@ -217,21 +251,75 @@ class DrawEngine extends Table {
     if (hidden.length > 1) g.shown = [...g.shown, hidden[rnd(hidden.length)]];
     this.commit();
   }
-  guessers() { return this.alive().filter((p) => p.id !== this.g.drawer && p.connected); }
+  /** Những người đang đoán, hoặc đang chấm: mọi người trừ người vẽ bức tranh trên màn hình. */
+  guessers() { const { phase, wall, at, drawer } = this.g; const by = phase === "RATE" ? wall[at].id : drawer; return this.alive().filter((p) => p.id !== by && p.connected); }
   /** Ai cũng đoán ra rồi thì khỏi chờ hết giờ. */
   check() {
-    if (this.g.phase !== "DRAW") return;
+    const { phase, wall, at } = this.g;
     const here = this.guessers();
+    if (phase === "PAINT" && here.length && here.every((p) => p.ready)) this.hang();
+    if (phase === "RATE" && here.length && here.every((p) => wall[at].stars[p.id])) this.nextPic();
+    if (phase !== "DRAW") return;
     if (here.length && here.every((p) => p.knows)) this.endTurn("all");
   }
   /** Quá nửa số người đang đoán muốn bỏ tranh này thì bỏ. */
   skipNeed() { return Math.floor(this.guessers().length / 2) + 1; }
   skip(p) {
     const g = this.g;
-    if (p.id === g.drawer) return false;
+    if (!this.guessers().includes(p)) return false;
     if (g.skips[p.id]) delete g.skips[p.id]; else g.skips[p.id] = 1;
-    if (this.guessers().filter((x) => g.skips[x.id]).length >= this.skipNeed()) this.endTurn("skip");
+    if (this.guessers().filter((x) => g.skips[x.id]).length >= this.skipNeed()) { if (g.phase === "RATE") { g.wall[g.at].bad = true; this.nextPic(); } else this.endTurn("skip"); }
     return true;
+  }
+
+  /* Thi Vẽ */
+  nextPaint() {
+    const g = this.g;
+    if (g.round >= g.settings.rounds || !g.pool.length || !this.alive().some((p) => p.connected)) { this.finish(); return; }
+    const word = g.pool.shift();
+    g.players.forEach((p) => Object.assign(p, { ready: false, got: 0 }));
+    Object.assign(g, { phase: "PAINT", round: g.round + 1, no: g.no + 1, word, used: [...g.used, word].slice(-200), wall: [], at: 0, skips: {}, show: null });
+    this.inks = {};
+    this.inkNew = true;
+    this.setTimer(g.settings.drawSec);
+    this.commit();
+  }
+  hang() { this.g.phase = "HANG"; this.setTimer(DT.hang); this.commit(); }
+  /** Ai có vẽ gì thì đem lên tường, thứ tự ngẫu nhiên. */
+  openWall() {
+    const g = this.g;
+    Object.assign(g, { wall: shuffle(g.players.filter((p) => p.inGame && this.inks[p.id]?.length)).map((p, no) => ({ no, id: p.id, name: p.name, stars: {}, bad: false })), at: -1 });
+    this.nextPic();
+  }
+  nextPic() {
+    const g = this.g;
+    if (g.at + 1 >= g.wall.length) { this.endPaint(); return; }
+    Object.assign(g, { phase: "RATE", at: g.at + 1, skips: {} });
+    this.hung = true;
+    this.setTimer(DT.rate);
+    this.commit();
+  }
+  /** data: { no: số của tranh, n: 1 tới 5 sao }. Chấm lại được cho tới khi sang tranh khác. */
+  star(p, data) {
+    const g = this.g;
+    if (data?.no !== g.wall[g.at].no || !Number.isInteger(data.n) || data.n < 1 || data.n > STARS || !this.guessers().includes(p)) return false;
+    g.wall[g.at].stars[p.id] = data.n;
+    this.check();
+    return true;
+  }
+  endPaint() {
+    const g = this.g;
+    const rows = g.wall.map((x) => ({ no: x.no, id: x.id, name: x.name, bad: x.bad, stars: x.bad ? 0 : average(Object.values(x.stars)) })).map((x) => ({ ...x, got: 10 * Math.round(x.stars * 6) })).sort((a, b) => b.stars - a.stars);
+    const top = rows[0]?.stars || 0;
+    rows.forEach((x) => {
+      const p = this.find(x.id);
+      if (p) { p.got = x.got; p.pts += x.got; if (top && x.stars === top) p.st.best++; }
+    });
+    g.wall.filter((x) => !x.bad).forEach((x) => Object.entries(x.stars).forEach(([id, n]) => { const p = this.find(id); if (p?.st) { p.st.gave++; p.st.given += n; } }));
+    Object.assign(g, { phase: "SHOW", skips: {}, show: { word: g.word, rows, by: top ? rows[0].id : null } });
+    this.hung = true;
+    this.setTimer(DT.result);
+    this.commit();
   }
   /** Lời đoán, hoặc tin nhắn của người đã biết đáp án. */
   guess(p, data) {
@@ -299,7 +387,7 @@ class DrawEngine extends Table {
   addPlayer(who) {
     const p = super.addPlayer(who);
     const g = this.g;
-    if (p && playing(g.phase)) { Object.assign(p, fresh(), { late: g.no }); g.order.push(p.id); }
+    if (p && playing(g.phase)) { Object.assign(p, fresh(), { late: g.no }); if (!this.rate) g.order.push(p.id); }
     return p;
   }
   back(id) {
@@ -308,7 +396,7 @@ class DrawEngine extends Table {
     const g = this.g;
     if (!p?.left || !playing(g.phase)) return;
     Object.assign(p, { isAlive: true, left: false });
-    if (!g.order.slice(g.turn + 1).includes(id)) g.order.push(id);
+    if (!this.rate && !g.order.slice(g.turn + 1).includes(id)) g.order.push(id);
   }
   drop(id) { super.drop(id); this.check(); }
   kill(p) {
@@ -316,8 +404,13 @@ class DrawEngine extends Table {
     Object.assign(p, { isAlive: false, left: true });
     this.note(`${p.name} đã rời ván.`);
     if (p.discAt === 1) this.keep((x) => x !== p); // tự rời hoặc bị mời ra; còn mất mạng thì giữ điểm chờ quay lại
+    // Tranh của người bị mời ra hoặc tự rời thì gỡ xuống luôn.
+    const i = p.discAt === 1 ? g.wall.findIndex((x) => x.id === p.id) : -1;
+    const shown = i >= 0 && i === g.at && g.phase === "RATE";
+    if (i >= 0 && g.phase === "RATE") { g.wall.splice(i, 1); if (i <= g.at) g.at--; }
     if (this.alive().length < MIN_DRAW) { this.finish(); return; }
-    if (g.drawer === p.id && g.phase === "PICK") this.nextTurn();
+    if (shown) this.nextPic();
+    else if (g.drawer === p.id && g.phase === "PICK") this.nextTurn();
     else if (g.drawer === p.id && g.phase === "DRAW") this.endTurn("gone");
     else this.check();
   }
@@ -346,13 +439,18 @@ class DrawEngine extends Table {
     if (!p.inGame || !p.isAlive) return;
     if (type === "PICK" && g.phase === "PICK" && p.id === g.drawer && Number.isInteger(data)) { if (this.pick(data)) this.commit(); }
     else if (type === "GUESS" && g.phase === "DRAW") this.guess(p, data);
-    else if (type === "SKIP" && g.phase === "DRAW") { if (this.skip(p)) this.commit(); }
+    else if (type === "READY" && g.phase === "PAINT") { p.ready = !!data; this.commit(); this.check(); }
+    else if (type === "STAR" && g.phase === "RATE") { if (this.star(p, data)) this.commit(); }
+    else if (type === "SKIP" && (g.phase === "DRAW" || g.phase === "RATE")) { if (this.skip(p)) this.commit(); }
   }
   timeout() {
     const g = this.g;
     if (g.phase === "PICK") this.pick(rnd(g.choices.length));
     else if (g.phase === "DRAW") this.endTurn("time");
-    else if (g.phase === "SHOW") this.nextTurn();
+    else if (g.phase === "PAINT") this.hang();
+    else if (g.phase === "HANG") this.openWall();
+    else if (g.phase === "RATE") this.nextPic();
+    else if (g.phase === "SHOW") { if (this.rate) this.nextPaint(); else this.nextTurn(); }
   }
 }
 

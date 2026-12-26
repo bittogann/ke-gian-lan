@@ -177,10 +177,10 @@ const pairTask = ({ hint, used, shown }) => ({
   },
   tired: "AI chưa nghĩ ra cặp từ đủ mới và đủ ngắn. Bấm thử lại, hoặc đổi chủ đề gợi ý.",
 });
-function wordTask({ hint, used, n, need, shown }) {
+function wordTask({ hint, fast, used, n, need, shown }) {
   const got = []; // gom qua các lần hỏi, thiếu bao nhiêu xin thêm bấy nhiêu
   return {
-    build: (note) => buildWords({ hint, used: [...used.slice(-shown), ...got], n: Math.max(6, n - got.length), note }),
+    build: (note) => buildWords({ hint, fast, used: [...used.slice(-shown), ...got], n: Math.max(6, n - got.length), note }),
     read(raw) {
       const m = String(raw || "").match(/\{[\s\S]*\}/);
       let list = null;
@@ -192,9 +192,9 @@ function wordTask({ hint, used, n, need, shown }) {
     tired: "AI chưa nghĩ đủ từ để vẽ. Bấm thử lại, hoặc đổi chủ đề gợi ý.",
   };
 }
-function buildWords({ hint, used, n, note }) {
+function buildWords({ hint, fast, used, n, note }) {
   return [
-    `Bạn là người ra đề cho trò chơi vẽ và đoán bằng tiếng Việt: một người vẽ bằng ngón tay trên điện thoại trong khoảng một phút, những người khác nhìn hình đoán từ. Hãy nghĩ ra đúng ${n} từ.`,
+    `Bạn là người ra đề cho trò chơi vẽ và đoán bằng tiếng Việt: một người vẽ bằng ngón tay trên điện thoại trong ${fast ? "vài chục giây" : "khoảng một phút"}, những người khác nhìn hình đoán từ. Hãy nghĩ ra đúng ${n} từ.`,
     hint ? `CHỦ ĐỀ CHỦ PHÒNG YÊU CẦU: ${JSON.stringify(hint)}. Mọi từ phải thuộc hoặc gắn chặt với chủ đề này.`
       : `KHÔNG CÓ CHỦ ĐỀ: trải đều nhiều loại khác nhau. Lấy gợi hứng từ các bối cảnh: ${shuffle(ANGLES).slice(0, 8).join(", ")}. Mỗi bối cảnh vài từ, đừng dồn vào một loại.`,
     `ENTROPY SEED: ${Math.random()}. Dùng seed này để ra bộ từ khác hẳn mọi lần.`,
@@ -202,7 +202,7 @@ function buildWords({ hint, used, n, note }) {
     "- Từ phải VẼ RA ĐƯỢC và NHÌN HÌNH ĐOÁN ĐƯỢC: con vật, đồ vật, món ăn, cây cối, xe cộ, nơi chốn, nghề nghiệp, thời tiết, bộ phận cơ thể, hoặc một hành động dễ diễn tả bằng hình.",
     "- Không dùng khái niệm trừu tượng, cảm xúc khó vẽ, tên riêng, nhãn hiệu, từ chuyên môn, từ tiếng nước ngoài.",
     `- Mỗi từ tối đa ${MAX_WORDS} chữ đếm theo dấu cách và không quá 18 ký tự. Người Việt nào cũng biết. Viết thường, đúng dấu, không số, không dấu gạch, không giải thích. Gọi đúng như người Việt hay gọi, có loại từ nếu thường nói kèm.`,
-    "- Trộn độ khó: khoảng một nửa rất dễ, một phần ba vừa, còn lại khó hơn chút như hành động hoặc cảnh.",
+    fast ? "- Thời gian rất ngắn: chỉ chọn từ vẽ được bằng vài nét đơn giản, nhìn là nhận ra ngay." : "- Trộn độ khó: khoảng một nửa rất dễ, một phần ba vừa, còn lại khó hơn chút như hành động hoặc cảnh.",
     "- Các từ khác hẳn nhau, không đồng nghĩa, không có hai từ vẽ ra giống hệt nhau.",
     "- Nội dung lành mạnh, không bạo lực, không nhạy cảm, không xúc phạm ai.",
     `DANH SÁCH CẤM (ĐÃ CHƠI): ${JSON.stringify(used)}. Không dùng lại từ nào trong danh sách này.`,
