@@ -5,7 +5,7 @@
  * Mỗi game phải có: kind, SCHEMA, DEFAULTS, blank(code), view(), secret(p), kill(p), timeout(), act(), setSettings(patch), reset().
  */
 import { hasBad, censor } from "./filter.js";
-import { BUSY_MS, COINS, EMOTES, EMOTE_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, NAME_MAX, TOSSES, TOSS_GAP, TOSS_MAX, cleanName, faceIndex, norm, tellsWord, tossable, uid } from "./config.js";
+import { BUSY_MS, COINS, EMOTES, EMOTE_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, NAME_MAX, TALK_GAP, TOSSES, TOSS_GAP, TOSS_MAX, cleanName, faceIndex, norm, tellsWord, tossable, uid } from "./config.js";
 
 const text = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const trim = (list) => list.slice(-60);
@@ -23,7 +23,7 @@ class Table {
       return;
     }
     // Ván lưu bởi bản cũ có cấu trúc khác, hoặc phòng vừa đổi game: về phòng chờ, chỉ mang theo người, điểm và cài đặt.
-    Object.assign(this.g, { rid: old.rid || this.g.rid, gid: old.gid || 0, games: old.games || 0, past: old.past || {}, shelf: old.shelf || {}, used: old.used || [], throwNo: old.throwNo || 0 });
+    Object.assign(this.g, { rid: old.rid || this.g.rid, gid: old.gid || 0, games: old.games || 0, past: old.past || {}, shelf: old.shelf || {}, used: old.used || [], throwNo: old.throwNo || 0, talk: old.talk || [], talkNo: old.talkNo || 0 });
     this.setSettings(old.settings || {});
     this.g.players = (old.players || []).slice(0, MAX_PLAYERS).map((p) => ({ ...this.seat(p), id: p.id, pid: p.pid || "", photo: p.photo || "", host: !!p.host, connected: !!p.connected, discAt: p.discAt || 0, score: p.score || 0, wins: p.wins || 0 }));
     this.fit();
@@ -33,7 +33,7 @@ class Table {
   /** Các trường mà game nào cũng có. */
   blank(code) {
     return {
-      rid: uid(10), code, gid: 0, chat: [], chatNo: 0, ghost: [], ghostNo: 0, emotes: [], emoteNo: 0, throws: [], throwNo: 0, phase: "LOBBY", players: [], settings: { ...this.constructor.DEFAULTS },
+      rid: uid(10), code, gid: 0, chat: [], chatNo: 0, ghost: [], ghostNo: 0, talk: [], talkNo: 0, emotes: [], emoteNo: 0, throws: [], throwNo: 0, phase: "LOBBY", players: [], settings: { ...this.constructor.DEFAULTS },
       round: 0, votes: {}, candidates: null, reso: null, end: null, games: 0, past: {}, deadline: null, total: 0, busy: false, busyAt: 0, error: "", job: "", used: [],
       shelf: {}, // cài đặt của game kia, để đổi qua đổi lại không phải chỉnh lại
     };
@@ -219,6 +219,19 @@ class Table {
     if (line) g.chat = trim([...g.chat, { n: ++g.chatNo, round: g.round, id: p.id, text: line }]);
     return !!line;
   }
+  /**
+   * Chat ở phòng chờ. Danh sách riêng, ván mới không xóa, nên chơi xong quay lại vẫn còn; chỉ gửi đi lúc ở phòng chờ.
+   * Tin giữ kèm tên và mã tài khoản để người đã rời phòng vẫn hiện đúng tên và vẫn ẩn, chặn được.
+   */
+  talk(p, data) {
+    const g = this.g;
+    if (g.phase !== "LOBBY" || Date.now() - (p.lastChat || 0) < TALK_GAP - 300) return false; // nới vì gói tin tới nhanh chậm khác nhau
+    const line = this.line(p, data);
+    if (line) g.talk = trim([...g.talk, { n: ++g.talkNo, id: p.id, pid: p.pid || "", name: p.name, text: line }]);
+    return !!line;
+  }
+  /** Chat phòng chờ cho gói công khai. */
+  lobbyTalk() { return this.g.phase === "LOBBY" ? this.g.talk : []; }
   sayGhost(p, data) {
     const g = this.g;
     if (tellsWord(censor(text(data, 160)), p.word)) return false;
@@ -321,6 +334,7 @@ class Table {
         if (!who || who === p || g.phase !== "LOBBY") return;
         this.events.push({ t: "kick", id: who.id, why: "Chủ phòng đã mời bạn ra khỏi phòng." });
         this.leave(who.id);
+        g.talk = g.talk.filter((c) => c.id !== who.id); // mời ra thì dọn luôn lời họ đã nhắn
       },
       CLOSE: () => this.events.push({ t: "close", why: "Chủ phòng đã giải tán phòng." }),
       ...this.orders(idle),

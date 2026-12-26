@@ -15,6 +15,7 @@ const MINUTES = [1, 2, 3, 5, 8];
 const MAX_WAVES = 3; // số đợt gợi ý trước mỗi lần bỏ phiếu
 const VOTE_SECONDS = [15, 30, 45, 60, 90];
 const EMOTES = { laugh: "Cười", agree: "Đồng ý", doubt: "Nghi ngờ", shock: "Sốc", sleepy: "Buồn ngủ" };
+const TALK_GAP = 1000; // chat phòng chờ: mỗi người cách nhau chừng này giữa hai tin
 const EMOTE_GAP = 1500; // mỗi người cách nhau ít nhất 1,5 giây giữa hai lần thả cảm xúc
 /**
  * Những thứ thả được vào một người. did: câu "An ném Bình". Có price là phải mua bằng xu: một gói pack cái giá price xu. Không có price là miễn phí.
@@ -107,4 +108,4 @@ const TITLES = {
   lost: { name: "Lạc Hướng", say: (n) => `Bầu nhầm ${n} lần` },
 };
 
-export { TITLES, MIN_PLAYERS, MAX_PLAYERS, MAX_WORDS, T, GRACE_MS, HOST_GRACE_MS, BUSY_MS, WHITE, MIN_WHITE, CLOWN, MIN_CLOWN, MINUTES, MAX_WAVES, VOTE_SECONDS, EMOTES, EMOTE_GAP, TOSSES, START_COINS, GIFT, HAVE_MAX, COINS, TOSS_GAP, TOSS_MAX, tossable, DEFAULTS, rnd, shuffle, uid, newCode, cleanCode, NAME_WORDS, NAME_MAX, words, cleanName, norm, withWhite, withClown, maxCheats, FACES, faceIndex, tellsWord, pairProblem };
+export { TITLES, MIN_PLAYERS, MAX_PLAYERS, MAX_WORDS, T, GRACE_MS, HOST_GRACE_MS, BUSY_MS, WHITE, MIN_WHITE, CLOWN, MIN_CLOWN, MINUTES, MAX_WAVES, VOTE_SECONDS, EMOTES, EMOTE_GAP, TALK_GAP, TOSSES, START_COINS, GIFT, HAVE_MAX, COINS, TOSS_GAP, TOSS_MAX, tossable, DEFAULTS, rnd, shuffle, uid, newCode, cleanCode, NAME_WORDS, NAME_MAX, words, cleanName, norm, withWhite, withClown, maxCheats, FACES, faceIndex, tellsWord, pairProblem };

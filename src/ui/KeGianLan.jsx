@@ -8,11 +8,11 @@
  *   Nền online       ../online/ (thêm tính năng thì không cần đụng tới)
  */
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pencil, CodeXml, Copy, Crown, Eye, EyeOff, Facebook, KeyRound, Loader2, LogOut,
+import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pencil, CodeXml, Copy, Crown, Eye, EyeOff, Facebook, KeyRound, Loader2, LogOut, MessageCircle,
   Play, Plus, Search, Send, Share2, Siren, Sparkles, Trophy, Users, Volume2, VolumeX, WifiOff,
 } from "lucide-react";
 
-import { CLOWN, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
+import { CLOWN, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TALK_GAP, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
   maxCheats, norm, tossable, withClown, withWhite, words } from "../game/config.js";
 import { hasBad } from "../game/filter.js";
 import { FriendlyError, detectKey, generatePair } from "../game/ai.js";
@@ -485,6 +485,42 @@ const SpySetup = {
   },
 };
 
+/** Chat phòng chờ: dải nhỏ ở đáy luôn hiện hai tin mới nhất, chạm vào thì mở khung đầy đủ. */
+function LobbyChat({ view, me, ctl }) {
+  const { talk } = view;
+  const last = talk.length ? talk[talk.length - 1].n : 0;
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(last); // tin có từ trước khi vào màn này thì không tính là mới
+  const [msg, setMsg] = useState("");
+  const [wait, setWait] = useState(false);
+  useEffect(() => { if (open) setSeen(last); }, [open, last]);
+  useEffect(() => { if (!wait) return undefined; const t = setTimeout(() => setWait(false), TALK_GAP); return () => clearTimeout(t); }, [wait]);
+  const fresh = open ? 0 : talk.filter((c) => c.n > seen && c.id !== me).length;
+  const nameOf = (c) => (c.id === me ? "Bạn" : view.players.find((p) => p.id === c.id)?.name || c.name);
+  // Đang phải chờ thì giữ nguyên chữ trong ô, không để mất tin.
+  const send = (e) => { e.preventDefault(); if (!msg.trim() || wait) return; ctl.act("TALK", msg); setMsg(""); setWait(true); };
+  return (<>
+    <button type="button" aria-label={`Mở trò chuyện${fresh ? `, ${fresh} tin mới` : ""}`} data-testid="talk-bar" onClick={() => { Sound.tap(); setOpen(true); }} className="w-full h-[60px] rounded-2xl bg-[#060A12] border-2 border-slate-600 px-3 flex items-center gap-3 text-left active:scale-[.98] transition-transform">
+      <span className="relative shrink-0"><MessageCircle size={26} className="text-[#8FC1F5]" />
+        {fresh > 0 && <span data-testid="talk-new" className="absolute -top-2 -right-2 min-w-[20px] h-5 px-1 rounded-full bg-[#EF4444] text-white text-[12px] font-bold leading-5 text-center tabular-nums">{fresh}</span>}
+      </span>
+      <span className="flex-1 min-w-0 text-[14px] leading-snug">
+        {talk.length ? talk.slice(-2).map((c) => <span key={c.n} className="block truncate"><b className={c.id === me ? "text-[#F59E0B]" : "text-[#8FC1F5]"}>{nameOf(c)}:</b> {c.text}</span>)
+          : <><b className="block">Trò chuyện</b><span className="block truncate text-slate-400">Nhắn với cả phòng trong lúc chờ</span></>}
+      </span>
+    </button>
+    {open && (
+      <Sheet title="Trò chuyện" onClose={() => setOpen(false)}>
+        <Chat view={{ ...view, chat: talk, ghost: null, emotes: [] }} me={me} title="Cả phòng đều đọc được" empty="Chưa có tin nào. Chào mọi người một câu đi!" className="h-[min(46dvh,400px)]" />
+        <form className="flex gap-2 mt-3" onSubmit={send}>
+          <input id="talk" value={msg} maxLength={160} onChange={(e) => setMsg(e.target.value)} placeholder="Nhắn với cả phòng" aria-label="Tin nhắn" autoComplete="off" enterKeyHint="send" className={`${FIELD} flex-1 min-w-0`} />
+          <button type="submit" aria-label="Gửi tin nhắn" disabled={!msg.trim() || wait} onPointerDown={(e) => e.preventDefault()} className="w-12 h-12 shrink-0 rounded-xl bg-[#0A56C2] grid place-items-center disabled:opacity-40 active:scale-95 transition-transform"><Send size={20} /></button>
+        </form>
+      </Sheet>
+    )}
+  </>);
+}
+
 function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFriends, onLeave }) {
   const [copied, setCopied] = useState("");
   const n = view.players.length;
@@ -510,7 +546,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
   return (
     <Screen
       top={<TopBar title="Phòng chờ" onBack={onLeave}><span className="flex items-center gap-1.5 font-bold text-slate-200" aria-label={`${n} người chơi`}><Users size={18} />{n}</span></TopBar>}
-      foot={isHost ? <>
+      foot={<><LobbyChat view={view} me={me} ctl={ctl} />{isHost ? <>
         {(ctl.keyError || view.error) && <Alert onClose={() => ctl.clearError()}>{ctl.keyError || view.error}</Alert>}
         {view.needKey && <OwnKey value={apiKey} onChange={setApiKey} />}
         <Btn disabled={live < kit.min || view.busy} onClick={() => ctl.start()}>
@@ -519,7 +555,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
       </> : <>
         {view.error && <Alert>{view.error}</Alert>}
         <div className={`${GLASS} min-h-[52px] grid place-items-center font-bold text-slate-200`}>Chờ chủ phòng bắt đầu…</div>
-      </>}
+      </>}</>}
     >
       <div className="flex-1 flex flex-col justify-center gap-4 pb-1">
         <button type="button" onClick={invite} className="sticker shrink-0 rounded-2xl bg-[#0A56C2] flex items-center px-4 py-2 mx-1 mt-1 active:scale-95 transition-transform text-left">
@@ -1152,6 +1188,7 @@ export default function KeGianLan() {
       ...v, at: Date.now(),
       players: v.players.map((p) => ({ ...p, avatar: off.includes(p.id) ? parseInt(p.avatar, 10) : p.avatar })),
       chat: v.chat.filter((c) => c.sys || !off.includes(c.id)),
+      talk: (v.talk || []).filter((c) => !hidden.current.includes(muteKey({ id: c.id, pid: c.pid })) && !blocked.current.includes(c.pid)),
       emotes: v.emotes.filter((x) => !off.includes(x.id)),
       throws: (v.throws || []).filter((x) => !off.includes(x.by)),
       ghost: v.ghost ? v.ghost.filter((c) => !off.includes(c.id)) : null,

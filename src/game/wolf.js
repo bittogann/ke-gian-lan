@@ -74,7 +74,7 @@ class WolfEngine extends Table {
     const over = g.phase === "END_GAME";
     const voting = g.phase === "VOTING";
     return {
-      game: this.kind, rid: g.rid, gid: g.gid, code: g.code, phase: g.phase, round: g.round, chat: g.chat, emotes: this.freshEmotes(), throws: this.freshThrows(), games: g.games || 0,
+      game: this.kind, rid: g.rid, gid: g.gid, code: g.code, phase: g.phase, round: g.round, chat: g.chat, emotes: this.freshEmotes(), throws: this.freshThrows(), talk: this.lobbyTalk(), games: g.games || 0,
       settings: { ...g.settings, wolves: wolfCount(Math.max(MIN_WOLF, g.players.length), g.settings) },
       deck: g.phase === "LOBBY" ? null : g.deck,
       players: g.players.map((p) => ({
@@ -360,6 +360,7 @@ class WolfEngine extends Table {
     const p = this.find(id);
     if (!p || this.command(p, type, data)) return;
     if (type === "THROW") { if (this.toss(p, data)) this.commit(); return; }
+    if (type === "TALK") { if (this.talk(p, data)) this.commit(); return; }
     if (!p.inGame) return;
     const live = p.isAlive;
     let ok = false;

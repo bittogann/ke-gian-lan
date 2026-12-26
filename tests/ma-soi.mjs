@@ -90,7 +90,7 @@ for (let n = 5; n <= 12; n++) for (let w = 0; w <= 5; w++) {
 
 /* ── Ván ngẫu nhiên ── */
 
-const TYPES = ["READY", "NIGHT", "PACK", "BREW", "SHOOT", "CHAT", "EMOTE", "THROW", "GHOST", "WANT", "VOTE", "START", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "GAME", "THINK", "DEAL", "xyz", "__proto__", "constructor"];
+const TYPES = ["READY", "NIGHT", "PACK", "BREW", "SHOOT", "CHAT", "TALK", "EMOTE", "THROW", "GHOST", "WANT", "VOTE", "START", "LOBBY", "KICK", "CROWN", "SETTINGS", "BUSY", "RESET", "GAME", "THINK", "DEAL", "xyz", "__proto__", "constructor"];
 const junk = () => pick([null, undefined, 1, -1, "", "a".repeat(500), {}, [], { wolves: 1e9, minutes: "x" }, { heal: 1, poison: {} }, true, "toString", "__proto__", "skip"]);
 const ends = {};
 let results = 0;

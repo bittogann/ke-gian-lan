@@ -51,7 +51,7 @@ class GameEngine extends Table {
       game: this.kind, rid: g.rid, gid: g.gid, code: g.code, wave: g.wave, waveIn: g.waveIn, clues: g.clues, chat: g.chat, phase: g.phase, round: g.round, topic: g.phase === "LOBBY" ? "" : g.topic,
       settings: { cheats: g.settings.cheats, minutes: g.settings.minutes, voteSec: g.settings.voteSec, waves: g.settings.waves, open: !!g.settings.open, white: !!g.settings.white, clown: !!g.settings.clown },
       white: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "white"), // chỉ cho biết ván có Mũ Trắng, không cho biết là ai
-      emotes: this.freshEmotes(), throws: this.freshThrows(),
+      emotes: this.freshEmotes(), throws: this.freshThrows(), talk: this.lobbyTalk(),
       games: g.games || 0, // số ván đã xong từ khi mở phòng hoặc từ lần chơi lại từ 0
       clown: g.phase !== "LOBBY" && g.players.some((p) => p.inGame && p.role === "clown"),
       asker: g.phase === "COMEBACK" ? g.asker : null,
@@ -301,6 +301,7 @@ class GameEngine extends Table {
     const p = this.find(id);
     if (!p || this.command(p, type, data)) return;
     if (type === "THROW") { if (this.toss(p, data)) this.commit(); return; }
+    if (type === "TALK") { if (this.talk(p, data)) this.commit(); return; }
     if (!p.inGame) return;
     if (type === "READY" && g.phase === "ROLE_REVEAL" && p.isAlive && !p.ready) {
       p.ready = true;

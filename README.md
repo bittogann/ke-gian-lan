@@ -24,6 +24,8 @@ Hai game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
 - **Thêm game thứ ba:** viết một lớp kế thừa `Table`, ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
 
+Chat ở phòng chờ là danh sách riêng (`talk` trong `table.js`, `LobbyChat` trong `KeGianLan.jsx`): chỉ gửi đi lúc ở phòng chờ, giữ 60 tin gần nhất, mất khi phòng đóng.
+
 Thêm một thao tác mới cho người chơi chỉ cần hai chỗ: xử lý trong `act()` của `src/game/engine.js` hoặc `wolf.js`, và gọi `ctl.act("TEN_THAO_TAC", dữ_liệu)` ở giao diện. Nền online chuyển đi mà không cần biết đó là gì.
 
 Ba quy tắc giữ cho việc cập nhật an toàn:

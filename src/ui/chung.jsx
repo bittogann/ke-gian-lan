@@ -799,7 +799,7 @@ function ReportSheet({ p, view, onSent, onClose }) {
   const send = async () => {
     setBusy(true); setError("");
     try {
-      const lines = [...view.clues, ...view.chat, ...(view.ghost || [])].filter((c) => c.id === p.id && c.text).map((c) => c.text).slice(-10);
+      const lines = [...view.clues, ...view.chat, ...(view.ghost || []), ...(view.talk || [])].filter((c) => c.id === p.id && c.text).map((c) => c.text).slice(-10);
       await Cloud.call("POST", "/report", { room: view.rid, pid: p.pid, name: p.name, reason, note, lines });
       onSent();
     } catch (e) { setError(e.message); setBusy(false); }
@@ -1078,7 +1078,7 @@ function Chat({ view, me, onEmote, only, title = "Trò chuyện", empty = "Hỏi
       )}
       <div ref={box} data-testid={cur === "ghost" ? "ghost" : "chat"} className="flex-1 min-h-0 overflow-y-auto noscroll px-3 pb-2 pt-1 space-y-1 text-[15px] leading-snug select-text">
         {list.length ? list.map((c) => (c.sys ? <p key={c.n} className="text-center text-[#F59E0B] font-semibold">{c.text}</p> :
-          <p key={c.n} className="break-words"><b className={c.id === me ? "text-[#F59E0B]" : cur === "ghost" ? "text-[#D3A6FF]" : "text-[#8FC1F5]"}>{c.id === me ? "Bạn" : view.players.find((p) => p.id === c.id)?.name || "Đã rời"}:</b> {c.text}</p>
+          <p key={c.n} className="break-words"><b className={c.id === me ? "text-[#F59E0B]" : cur === "ghost" ? "text-[#D3A6FF]" : "text-[#8FC1F5]"}>{c.id === me ? "Bạn" : view.players.find((p) => p.id === c.id)?.name || c.name || "Đã rời"}:</b> {c.text}</p>
         )) : <p className="text-slate-400">{cur === "ghost" ? "Chỉ những người đã ra khỏi ván đọc được khung này." : empty}</p>}
       </div>
       <EmoteRain view={view} me={me} />
