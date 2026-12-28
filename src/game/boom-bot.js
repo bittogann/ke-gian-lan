@@ -3,7 +3,7 @@
  * Không nhờ AI nên không tốn lượt. Mỗi bot có độ nhanh và độ liều riêng.
  */
 import { DIR, FLAME, FUSE, paceOf } from "./boom-config.js";
-import { BRICK, blocked, cell, cellOf, putBomb, rays } from "./boom-luat.js";
+import { BRICK, blocked, cell, cellOf, mates, putBomb, rays } from "./boom-luat.js";
 
 /** Mỗi ô còn bao nhiêu nhịp thì có lửa. Tính cả nổ dây chuyền. */
 function danger(s, more = []) {
@@ -46,7 +46,7 @@ function think(s, p) {
   const seen = roads(s, p, map);
   const calm = (i) => !map[i] && !s.fl[i];
   if (!calm(here)) { const to = nearest(seen, calm); return to === undefined ? 0 : firstStep(seen, to); }
-  const foes = s.ps.filter((q) => q.alive && q !== p).map((q) => cellOf(s, q));
+  const foes = s.ps.filter((q) => q.alive && q !== p && !mates(p, q)).map((q) => cellOf(s, q));
   const mine = s.bombs.filter((b) => b.o === p.id).length;
   const bomb = (i) => ({ n: 0, x: i % s.w, y: Math.floor(i / s.w), o: p.id, fuse: FUSE, r: p.fire, pi: !!p.pierce, v: 0, pass: [p.id] });
   /** Đặt ở ô này thì được gì, và có chạy kịp không. */
@@ -65,7 +65,7 @@ function think(s, p) {
     const hit = rays(s, b).cells;
     const after = { ...s, bombs: [...s.bombs, b] };
     const next = danger(s, [b]);
-    return s.ps.some((q) => q.alive && q !== p && hit.includes(cellOf(s, q)) && nearest(roads(after, q, next), (i) => !next[i] && !s.fl[i]) === undefined);
+    return s.ps.some((q) => q.alive && q !== p && !mates(p, q) && hit.includes(cellOf(s, q)) && nearest(roads(after, q, next), (i) => !next[i] && !s.fl[i]) === undefined);
   };
   if (mine < p.bomb && foes.some((f) => Math.abs((f % s.w) - (here % s.w)) + Math.abs(Math.floor(f / s.w) - Math.floor(here / s.w)) <= p.fire) && traps() && flees()) { putBomb(s, p); return 0; }
   const loot = nearest(seen, (i) => s.items[i] && calm(i));

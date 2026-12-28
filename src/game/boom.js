@@ -6,13 +6,13 @@
  * Bàn đấu không nằm trong g, để mỗi nhịp không kéo theo việc phát và lưu cả ván. Nó đi đường nhanh: room.js gọi beat() mỗi TICK mili giây
  * rồi gửi thẳng gói trả về cho cả phòng; live() nhận phím bấm.
  */
-import { ALONE, BOOM_DEFAULTS, COUNT, DROPS, MAPS, MAX_ROUNDS, MIN_BOOM, RANDOM_MAP, REST, ROUND_SECONDS, SIZES, TICK } from "./boom-config.js";
+import { ALONE, BOOM_DEFAULTS, COUNT, DROPS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
 import { arena, kickBomb, pack, putBomb, step, steer, whole } from "./boom-luat.js";
 import { drive } from "./boom-bot.js";
 import { rnd } from "./config.js";
 import { Table, titler } from "./table.js";
 
-const SCHEMA = "boom-1";
+const SCHEMA = "boom-2";
 const playing = (phase) => ["COUNT", "FIGHT", "SCORE"].includes(phase);
 const fresh = () => ({ inGame: true, isAlive: true, revealed: false, left: false, role: null, word: null, ready: false, hits: 0, gain: 0, won: false, pts: 0, rounds: 0, st: { kills: 0, broke: 0, got: 0, self: 0 } });
 
@@ -35,6 +35,31 @@ class BoomEngine extends Table {
   constructor(saved, code) { super(saved, code); this.s = null; }
   blank(code) { return { ...super.blank(code), no: 0, map: "", show: null }; }
   reset() { this.s = null; return { show: null }; }
+  get duo() { return this.g.settings.mode === "doi"; }
+  /** Vừa đổi game mà dư người máy thì bớt; người thật thì giữ nguyên. */
+  fit() { const { g } = this; while (g.players.length > MAX_BOOM && g.players.some((p) => p.bot)) { const out = g.players.findLast((p) => p.bot); g.players = g.players.filter((p) => p !== out); } }
+  /** Ai chưa có đội thì vào đội ít người hơn. Đang ở phòng chờ mà hai đội lệch thì người vào sau cùng của đội đông chuyển sang, ưu tiên bot. */
+  commit() {
+    const { g } = this;
+    const of = (t) => g.players.filter((p) => p.team === t);
+    g.players.forEach((p) => { if (p.team !== 0 && p.team !== 1) p.team = of(0).length <= of(1).length ? 0 : 1; });
+    if (g.phase === "LOBBY" || g.phase === "END_GAME") for (const t of [0, 1]) while (of(t).length > of(1 - t).length + 1) { const list = of(t); (list.findLast((p) => p.bot) || list.at(-1)).team = 1 - t; }
+    super.commit();
+  }
+  /** Đổi đội. Ai cũng tự đổi được khi đội kia còn chỗ hoặc có bot nhường; chủ phòng thì đổi được cho mọi người. */
+  swapTeam(by, id) {
+    const p = this.find(id);
+    if (!p || (p !== by && !by.host) || !["LOBBY", "END_GAME"].includes(this.g.phase)) return;
+    const there = this.g.players.filter((q) => q.team === 1 - p.team);
+    const here = this.g.players.length - there.length;
+    if (there.length >= here) { // phải có người đổi ngược lại thì hai đội mới đều
+      const back = there.findLast((q) => q.bot) || (by.host ? there.at(-1) : null);
+      if (!back) return;
+      back.team = p.team;
+    }
+    p.team = 1 - p.team;
+    this.commit();
+  }
   setSettings(patch) {
     const s = this.g.settings;
     if (!patch || typeof patch !== "object") return;
@@ -42,7 +67,7 @@ class BoomEngine extends Table {
     if (Number.isInteger(patch.rounds)) s.rounds = Math.min(MAX_ROUNDS, Math.max(1, patch.rounds));
     if (ROUND_SECONDS.includes(patch.roundSec)) s.roundSec = patch.roundSec;
     if (typeof patch.drop === "string" && Object.hasOwn(DROPS, patch.drop)) s.drop = patch.drop;
-    if (typeof patch.size === "string" && Object.hasOwn(SIZES, patch.size)) s.size = patch.size;
+    if (typeof patch.mode === "string" && Object.hasOwn(MODES, patch.mode)) s.mode = patch.mode;
     if (patch.map === RANDOM_MAP || (typeof patch.map === "string" && Object.hasOwn(MAPS, patch.map))) s.map = patch.map;
     this.commit();
   }
@@ -55,7 +80,7 @@ class BoomEngine extends Table {
       chat: g.chat, emotes: this.freshEmotes(), throws: this.freshThrows(), talk: this.lobbyTalk(), enters: this.freshEnters(),
       no: g.no, map: g.map || "", show: g.phase === "SCORE" ? g.show : null,
       players: g.players.map((p) => ({
-        id: p.id, pid: p.pid || "", bot: !!p.bot, name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive, left: !!p.left,
+        id: p.id, pid: p.pid || "", bot: !!p.bot, name: p.name, team: p.team ?? null, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive, left: !!p.left,
         pts: p.pts || 0, rounds: p.rounds || 0, kills: p.st?.kills || 0, ready: false,
         score: p.score, wins: p.wins || 0, rank: this.rank(p), up: over && p.was ? p.was - this.rank(p) : 0, role: null, gain: over ? p.gain : 0, won: over && !!p.won,
       })),
@@ -91,7 +116,7 @@ class BoomEngine extends Table {
     const { s } = this;
     const live = s.ps.filter((p) => p.alive);
     if (!live.some((p) => !this.find(p.id)?.bot)) s.left = Math.min(s.left, ALONE);
-    return live.length < 2 || s.left <= 0;
+    return new Set(live.map((p) => p.team ?? p.id)).size < 2 || s.left <= 0; // đấu đội: còn đúng một đội
   }
   /** Phím bấm: { k: khóa hiệp, i: [số thứ tự, hướng, đã giữ hướng cũ mấy nhịp] }, { k, b: ô + 1 } đặt bom, { k, q: 1 } đá bom. */
   live(id, d) {
@@ -119,6 +144,9 @@ class BoomEngine extends Table {
   deal() {
     const g = this.g;
     if (g.players.filter((p) => p.connected).length < MIN_BOOM) { g.error = `Cần ít nhất ${MIN_BOOM} người đang kết nối.`; this.commit(); return; }
+    const here = g.players.filter((p) => p.connected);
+    if (here.length > MAX_BOOM) { g.error = `Đặt Boom chơi tối đa ${MAX_BOOM} người.`; this.commit(); return; }
+    if (this.duo && here.length < 4) { g.error = "Đội 2 đấu 2 cần đủ 4 người. Thêm bot cho đủ nhé."; this.commit(); return; }
     this.keep((p) => p.connected);
     this.ensureHost(Date.now());
     g.players.forEach((p) => Object.assign(p, fresh()));
@@ -135,26 +163,33 @@ class BoomEngine extends Table {
     Object.assign(g, { phase: "COUNT", round: g.round + 1, no: g.no + 1, show: null });
     const maps = Object.keys(MAPS).filter((k) => k !== g.map); // ngẫu nhiên thì không trùng hiệp trước
     g.map = g.settings.map === RANDOM_MAP ? maps[rnd(maps.length)] : g.settings.map;
-    this.s = arena(this.alive().map((p) => p.id), { ...g.settings, map: g.map });
+    const list = this.alive();
+    this.s = arena(list.map((p) => p.id), { ...g.settings, map: g.map, teams: this.duo ? list.map((p) => p.team) : null });
     this.last = 0;
     this.hung = true;
     this.setTimer(COUNT);
     this.commit();
   }
-  /** Người thắng hiệp: người sống sót cuối cùng. Hết giờ mà còn nhiều người thì ai hạ nhiều hơn trong hiệp này; vẫn bằng thì hòa. */
+  /**
+   * Người (hoặc đội) thắng hiệp: bên sống sót cuối cùng. Hết giờ mà còn nhiều bên: đấu đội thì đội còn nhiều người hơn, rồi tới số lần hạ đối thủ trong hiệp;
+   * đấu lẻ thì chỉ xét số lần hạ. Vẫn bằng thì hòa.
+   */
   endRound() {
     const g = this.g;
     const { s } = this;
-    const live = s.ps.filter((p) => p.alive).sort((a, b) => b.kills - a.kills);
-    const win = live.length === 1 || (live.length > 1 && live[0].kills > live[1].kills) ? live[0] : null;
+    const side = (p) => p.team ?? p.id;
+    const sides = [...new Set(s.ps.map(side))].map((k) => { const all = s.ps.filter((p) => side(p) === k); return { k, all, up: all.filter((p) => p.alive).length, kills: all.reduce((n, p) => n + p.kills, 0) }; });
+    const live = sides.filter((x) => x.up).sort((a, b) => b.up - a.up || b.kills - a.kills);
+    const win = live.length === 1 || (live.length > 1 && (live[0].up > live[1].up || live[0].kills > live[1].kills)) ? live[0] : null;
     s.ps.forEach((x) => {
       const p = this.find(x.id);
       if (!p?.st) return;
       for (const k of ["kills", "broke", "got", "self"]) p.st[k] += x[k];
-      if (x === win) p.rounds++;
-      p.pts = p.rounds * 100 + p.st.kills; // xếp theo số hiệp thắng, rồi tới số người đã hạ
+      if (win?.all.includes(x)) p.rounds++;
     });
-    Object.assign(g, { phase: "SCORE", show: { by: win?.id || null, why: live.length > 1 ? "time" : live.length ? "last" : "none", rows: s.ps.map((p) => ({ id: p.id, kills: p.kills, alive: p.alive })) } });
+    // Xếp theo số hiệp thắng, rồi tới số lần hạ đối thủ. Đấu đội thì hai người cùng đội bằng điểm nhau.
+    g.players.filter((p) => p.st).forEach((p) => { const team = this.duo ? g.players.filter((q) => q.st && q.inGame && q.team === p.team) : [p]; p.pts = Math.max(...team.map((q) => q.rounds)) * 100 + team.reduce((n, q) => n + q.st.kills, 0); });
+    Object.assign(g, { phase: "SCORE", show: { by: win && !this.duo ? win.k : null, team: win && this.duo ? win.k : null, why: live.length > 1 ? "time" : live.length ? "last" : "none", rows: s.ps.map((p) => ({ id: p.id, kills: p.kills, alive: p.alive })) } });
     this.setTimer(REST);
     this.commit();
   }
@@ -179,11 +214,13 @@ class BoomEngine extends Table {
     const x = this.s?.ps.find((q) => q.id === p.id);
     if (x) x.alive = false;
     if (p.discAt === 1) this.keep((q) => q !== p);
-    if (this.alive().length < MIN_BOOM) this.finish();
+    const rest = this.alive();
+    if (rest.length < MIN_BOOM || (this.duo && new Set(rest.map((q) => q.team)).size < 2)) this.finish();
   }
   act(id, type, data) {
     const p = this.find(id);
     if (!p || this.command(p, type, data)) return;
+    if (type === "TEAM") { this.swapTeam(p, data || id); return; }
     if (type === "THROW") { if (this.toss(p, data)) this.commit(); return; }
     if (type === "TALK") { if (this.talk(p, data)) this.commit(); return; }
     if (type === "EMOTE" && this.emote(p, data)) this.commit();

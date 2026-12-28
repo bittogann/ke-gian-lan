@@ -8,7 +8,7 @@
  * g.mind: sổ chung của các bot trong ván, chỉ ghi thứ công khai (phiếu, ai nói gì) và mấy cái hẹn. p.bot.mem: trí nhớ riêng của từng bot.
  */
 import { hasBad } from "./filter.js";
-import { COINS, FACES, MAX_PLAYERS, TOSSES, norm, rnd, shuffle, tellsWord, uid } from "./config.js";
+import { COINS, FACES, TOSSES, norm, rnd, shuffle, tellsWord, uid } from "./config.js";
 import { NAMES, STYLES, parse, pick, say } from "./bot-loi.js";
 import { fresh, logit, sigmoid } from "./bot-hoc.js";
 import { spyBrain } from "./bot-gian-diep.js";
@@ -30,7 +30,7 @@ const freshMind = (gid) => ({
 /** Thêm n bot vào phòng chờ. */
 function addBots(t, n) {
   const { g } = t;
-  for (let i = 0; i < n && g.players.length < MAX_PLAYERS; i++) {
+  for (let i = 0; i < n && g.players.length < t.seats; i++) {
     const used = g.players.map((p) => norm(p.name));
     const faces = g.players.map((p) => p.avatar);
     const name = shuffle(NAMES).find((x) => !used.includes(norm(x))) || "Bot";

@@ -13,7 +13,9 @@ const p = await device(b, url, "Bình", { code: h.code, width: 390, height: 844,
 ok(await h.getByText("2 hiệp, mỗi hiệp 1:00").count() === 1, "nhớ cài đặt của lần trước");
 ok(await p.evaluate(() => !!window.KGL_BOOM || new Promise((r) => { setTimeout(() => r(!!window.KGL_BOOM), 2000); })), "khung cảnh được tải sẵn ở phòng chờ");
 ok(!readFileSync("public/index.html", "utf8").includes("WebGLRenderer"), "trang chính không kéo theo phần 3D");
-await tap(h, "2 hiệp, mỗi hiệp 1:00"); await tap(h, "Chợ nổi"); await h.getByRole("button", { name: "Chợ nổi", pressed: true }).waitFor(); await tap(h, "Khổng lồ"); await shot(h, "chon-ban-do"); await tap(h, "Xong"); await p.getByText("Bản đồ: Chợ nổi, cỡ khổng lồ").waitFor(); ok(true, "chủ phòng chọn bản đồ và cỡ, máy kia thấy ngay");
+await tap(h, "2 hiệp, mỗi hiệp 1:00"); await tap(h, "Cầu Rồng"); await h.getByRole("button", { name: "Cầu Rồng", pressed: true }).waitFor(); await shot(h, "chon-ban-do"); await tap(h, "Xong"); await p.getByText("Bản đồ: Cầu Rồng").waitFor(); ok(true, "chủ phòng chọn bản đồ, máy kia thấy ngay");
+
+
 await tap(h, "Bắt đầu");
 for (const x of [h, p]) await x.locator("[data-testid=arena][data-state=ok]").waitFor();
 const state = (x) => x.evaluate(() => { const l = window.__in.filter((m) => m.includes('"t":"LIVE"')).map((m) => JSON.parse(m).d); const all = l.findLast((m) => m.all)?.all; const t = l.findLast((m) => m.p); return { ids: all?.ids, g: all?.g, w: all?.w, all: all?.p, p: t?.p, b: t?.b }; });
@@ -56,6 +58,13 @@ await p.waitForFunction(() => { const m = window.__in.findLast((y) => y.includes
 await nap(400); await p.keyboard.press("Space"); await p.getByTestId("winner").waitFor();
 ok(/Chủ thắng!/.test(await p.getByTestId("winner").innerText()) && (await p.getByTestId("arena").count()) === 0, "hết ván thì tổng kết đúng người thắng"); ok(await p.evaluate(() => !document.querySelector(".kgl.lie")), "hết ván thì các màn khác trở lại màn dọc"); await shot(p, "tong-ket");
 await tap(h, "Phòng chờ"); await h.getByTestId("game").waitFor(); await tap(h, "Đổi game"); ok(await h.getByTestId("game-boom").getAttribute("aria-pressed") === "true", "về phòng chờ, đổi game được"); await shot(h, "chon-game");
+/* Chia đội */
+await h.close(); await p.close();
+const [h2] = await room(b, url, [], { game: "boom", width: 390, height: 844, store: { boom: { rounds: 1, map: "hoi-an" } } }); const p2 = await device(b, url, "Bình", { code: h2.code, width: 390, height: 844, touch: true });
+await tap(h2, "Đội 2 đấu 2"); await p2.getByTestId("teams").waitFor(); await tap(h2, "Thêm 2 bot"); await h2.waitForFunction(() => document.querySelectorAll("[data-testid=teams] button").length === 4);
+const teamOf = (x, name) => x.evaluate((n) => [...document.querySelectorAll("[data-testid=teams] section")].findIndex((t) => t.innerText.includes(n)), name); const was = await teamOf(h2, "Bình"); await shot(h2, "chia-doi");
+await p2.getByTestId("teams").getByRole("button", { name: /^Bình/ }).click(); await h2.waitForFunction(([n, k]) => [...document.querySelectorAll("[data-testid=teams] section")].findIndex((t) => t.innerText.includes(n)) !== k, ["Bình", was]); ok(await h2.locator("[data-testid=teams] section").first().locator("button").count() === 2, "tự đổi đội được, bot nhường chỗ, hai đội vẫn đều"); await h2.setViewportSize({ width: 568, height: 320 });
+await tap(h2, "Bắt đầu"); for (const x of [h2, p2]) await x.locator("[data-testid=arena][data-state=ok]").waitFor(); await h2.getByTestId("my-team").waitFor(); ok(await h2.locator("[data-team] [data-who]").count() === 4 && await h2.locator("[data-team=\"0\"] [data-who]").count() === 2, "vào trận thấy rõ hai đội, biết mình ở đội nào"); await nap(3500); await shot(h2, "doi-ngang"); await shot(p2, "doi-doc");
 ok(!errors.length, "không có lỗi trên trang");
 await b.close();
 console.log(bad ? `HỎNG ${bad}` : "ĐẠT Đặt Boom trên trình duyệt");

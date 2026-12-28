@@ -1,5 +1,5 @@
 /** Luật Đặt Boom: đi lại, đặt bom, lan nổ, nổ dây chuyền, sống chết, vật phẩm, hiệp và điểm. */
-import { BASE, FLAME, FUSE, ITEMS, MAPS, RANDOM_MAP, SIZES, TICK, TOP, paceOf } from "../src/game/boom-config.js";
+import { BASE, FLAME, FUSE, ITEMS, MAPS, MAX_BOOM, RANDOM_MAP, TALL, TICK, WIDE, TOP, paceOf } from "../src/game/boom-config.js";
 import { BRICK, WALL, arena, cellOf, kickBomb, move, putBomb, step, steer, whole } from "../src/game/boom-luat.js";
 import { openGame } from "../src/game/games.js";
 
@@ -8,8 +8,8 @@ let now = 1e12;
 Date.now = () => now;
 /** Bàn trống, chỉ có tường cứng xen kẽ, người đứng ở các ô cho trước. */
 const field = (...at) => {
-  const s = arena(at.map((_, i) => `p${i}`), { drop: "vua", roundSec: 120 });
-  s.grid = s.grid.map((x) => (x === WALL ? WALL : 0)); s.hide = {}; s.w = 13; s.h = 11;
+  const s = arena(at.map((_, i) => `p${i}`), { drop: "vua", roundSec: 120, map: "cau-rong" });
+  s.w = 13; s.h = 11; s.hide = {}; s.grid = Array.from({ length: 13 * 11 }, (_, i) => ((i % 13) % 2 && Math.floor(i / 13) % 2 ? WALL : 0));
   s.ps.forEach((p, i) => { [p.x, p.y] = at[i]; });
   return s;
 };
@@ -36,7 +36,7 @@ const tests = {
     }
   },
   "Đi ngẫu nhiên không bao giờ lọt vào tường"() {
-    const s = arena(["a", "b", "c", "d"], { drop: "vua", roundSec: 180 });
+    const s = arena(["a", "b", "c", "d"], { drop: "vua", roundSec: 180, map: Object.keys(MAPS)[Math.floor(Math.random() * 7)] });
     for (let i = 0; i < 40000; i++) for (const p of s.ps) {
       if (Math.random() < 0.2) p.d = Math.floor(Math.random() * 5);
       move(s, p, p.d, paceOf(5));
@@ -78,8 +78,8 @@ const tests = {
   },
   "Đồ rơi từ gạch không bị chính quả bom đó đốt"() { const s = field([2, 0], [12, 10]); set(s, 3, 0, BRICK); s.hide[3] = "speed"; putBomb(s, s.ps[0]); s.ps[0].y = 10; run(s, FUSE); must(s.items[3] === "speed", "mất đồ"); },
   "Bản đồ công bằng: chỗ xuất phát thoáng, đồ chia đều, đồ mạnh ở xa, không lộ đồ giấu"() {
-    for (const map of Object.keys(MAPS)) for (const size of Object.keys(SIZES)) for (let n = 2; n <= 12; n++) for (let k = 0; k < 4; k++) {
-      const s = arena(Array.from({ length: n }, (_, i) => `p${i}`), { drop: "vua", roundSec: 60, map, size });
+    for (const map of Object.keys(MAPS)) for (let n = 2; n <= MAX_BOOM; n++) for (let k = 0; k < 20; k++) {
+      const s = arena(Array.from({ length: n }, (_, i) => `p${i}`), { drop: "vua", roundSec: 60, map });
       must(new Set(s.ps.map((p) => cellOf(s, p))).size === n, `${n} người trùng chỗ`);
       s.ps.forEach((p) => { must(!s.grid[cellOf(s, p)], `${n} người: xuất phát trong tường`); const out = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([x, y]) => { const c = p.x + x; const r = p.y + y; return c >= 0 && r >= 0 && c < s.w && r < s.h && !s.grid[r * s.w + c]; }); must(out.length >= 2, "bí chỗ xuất phát"); });
       Object.entries(s.hide).forEach(([i, kind]) => { must(s.grid[i] === BRICK, "đồ ngoài gạch"); if (ITEMS[kind].rare) must(s.ps.every((p) => Math.abs(p.x - (i % s.w)) + Math.abs(p.y - Math.floor(i / s.w)) > 4), "đồ mạnh quá gần"); });
@@ -87,22 +87,45 @@ const tests = {
     }
   },
   "Bản đồ nào cũng cân đối, đi thông được khắp nơi, đặt quả đầu tiên thì có chỗ nấp"() {
-    for (const map of Object.keys(MAPS)) for (const size of Object.keys(SIZES)) for (let n = 2; n <= 12; n++) {
-      const s = arena(Array.from({ length: n }, (_, i) => `p${i}`), { drop: "vua", roundSec: 60, map, size }); const { w, h, grid } = s; const at = `${map} ${size} ${n} người`;
+    for (const map of Object.keys(MAPS)) for (let n = 2; n <= MAX_BOOM; n++) {
+      const s = arena(Array.from({ length: n }, (_, i) => `p${i}`), { drop: "vua", roundSec: 60, map }); const { w, h, grid } = s; const at = `${map} ${n} người`;
       const hard = (c, r) => grid[r * w + c] === WALL; let open = 0;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { must(hard(x, y) === hard(w - 1 - x, y) && hard(x, y) === hard(x, h - 1 - y), `${at}: lệch`); if (!hard(x, y)) open++; }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { must(grid[y * w + x] === grid[y * w + w - 1 - x] && grid[y * w + x] === grid[(h - 1 - y) * w + x], `${at}: lệch`); must(!hard(x, y) || (x && y && x < w - 1 && y < h - 1), `${at}: vật cứng ở mép`); if (!hard(x, y)) open++; }
       const walk = (from, stop) => { const seen = new Set([from]); for (const i of seen) for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = (i % w) + x; const r = Math.floor(i / w) + y; if (c >= 0 && r >= 0 && c < w && r < h && !stop(grid[r * w + c])) seen.add(r * w + c); } return seen; };
       must(walk(0, (v) => v === WALL).size === open, `${at}: có ô bị bịt kín`);
       s.ps.forEach((p) => { const near = [...walk(cellOf(s, p), (v) => v)].map((i) => [i % w, Math.floor(i / w)]); must(near.some(([a, b]) => near.some(([x, y]) => (x !== a && y !== b) || Math.abs(x - a) + Math.abs(y - b) > p.fire)), `${at}: không có chỗ nấp`); });
     }
   },
   "Mỗi hiệp một bản đồ khác hiệp trước; chọn sẵn thì giữ nguyên"() {
-    const g = openGame("boom", null, "ABCDE"); ["An", "Bình"].forEach((name) => g.addPlayer({ name })); const { id } = g.g.players[0]; g.act(id, "SETTINGS", { rounds: 3, map: "constructor", size: "x" }); must(g.g.settings.map === RANDOM_MAP && g.g.settings.size === "rong", "nhận cài đặt lạ");
+    const g = openGame("boom", null, "ABCDE"); ["An", "Bình"].forEach((name) => g.addPlayer({ name })); const { id } = g.g.players[0]; g.act(id, "SETTINGS", { rounds: 3, map: "constructor", mode: "x" }); must(g.g.settings.map === RANDOM_MAP && g.g.settings.mode === "le", "nhận cài đặt lạ");
     g.act(id, "START"); let old = ""; for (let r = 0; r < 3; r++) { must(g.g.map !== old && g.s.map === g.g.map && whole(g.s).m === g.g.map, "trùng bản đồ"); old = g.g.map; now += 3001; g.tick(now); g.s.ps[1].alive = false; now += TICK; g.beat(now); now += 5001; g.tick(now); }
-    g.act(id, "LOBBY"); g.act(id, "SETTINGS", { map: "bai-bien", size: "lon" }); g.act(id, "START"); must(g.s.map === "bai-bien" && g.s.w === SIZES.lon[1][0], "sai bản đồ đã chọn");
+    g.act(id, "LOBBY"); g.act(id, "SETTINGS", { map: "ha-long" }); g.act(id, "START"); must(g.s.map === "ha-long" && g.s.w === WIDE && g.s.h === TALL, "sai bản đồ đã chọn");
+  },
+  "Tối đa 4 người: bot nhường chỗ cho người, phòng đông hơn thì không đổi sang được"() {
+    const g = openGame("boom", null, "ABCDE"); const a = g.addPlayer({ name: "An" }); g.act(a.id, "BOTS", 9); must(g.g.players.length === 4, `có ${g.g.players.length} người`);
+    for (const name of ["Bình", "Cường", "Dũng"]) must(g.addPlayer({ name }), "bot không nhường chỗ"); must(g.full() && !g.addPlayer({ name: "Em" }) && !g.g.players.some((p) => p.bot), "nhận người thứ năm");
+    const w = openGame("wolf", null, "ABCDE"); for (let i = 0; i < 5; i++) w.addPlayer({ name: `N${i}` }); w.events = []; w.act(w.g.players[0].id, "GAME", "boom"); must(!w.events.some((e) => e.t === "game") && /tối đa 4/.test(w.g.error), "đổi game được dù quá đông");
+    const x = openGame("wolf", null, "ABCDE"); x.addPlayer({ name: "An" }); x.act(x.g.players[0].id, "BOTS", 9); const y = openGame("boom", { schema: 0, g: structuredClone(x.g) }, "ABCDE"); must(y.g.players.length === 4 && !y.g.players[0].bot, "đổi game không bớt bot");
+  },
+  "Đội 2 đấu 2: cần đủ 4, chia đều, đổi đội, mỗi đội một bên"() {
+    const g = openGame("boom", null, "ABCDE"); const [a, b, c] = ["An", "Bình", "Cường"].map((name) => g.addPlayer({ name })); g.act(a.id, "SETTINGS", { mode: "doi" }); g.act(a.id, "START"); must(g.g.phase === "LOBBY" && /đủ 4/.test(g.g.error), "thiếu người vẫn mở");
+    g.act(a.id, "BOTS", 1); const even = () => g.g.players.filter((p) => p.team === 0).length === 2; must(even() && a.team !== b.team && a.team === c.team, "chia đội sai");
+    g.act(b.id, "TEAM", a.id); must(a.team !== b.team && even(), "người thường đổi đội cho người khác"); g.act(b.id, "TEAM", b.id); must(a.team !== b.team && even(), "đổi được dù đội kia đủ người thật"); g.act(a.id, "TEAM", a.id); must(a.team === b.team && even(), "bot không nhường"); g.act(a.id, "TEAM", b.id); must(a.team !== b.team && even(), "chủ phòng không đổi được");
+    g.act(a.id, "START"); must(g.g.phase === "COUNT", g.g.error); const side = (t) => new Set(g.s.ps.filter((p) => p.team === t).map((p) => p.x)); must(side(0).size === 1 && side(1).size === 1 && [...side(0)][0] !== [...side(1)][0], "đồng đội không cùng bên"); must(whole(g.s).tm.length === 4, "không gửi đội");
+    now += 3001; g.tick(now); const [p, q] = [0, 1].map((t) => g.s.ps.filter((x) => x.team === t)); q[0].alive = false; p[0].alive = false; g.judge(); must(!g.judge(), "hết hiệp quá sớm"); q[1].alive = false; now += TICK; g.beat(now); must(g.g.phase === "SCORE" && g.g.show.team === 0 && g.g.show.by === null && g.g.players.filter((x) => x.team === 0).every((x) => x.rounds === 1) && g.g.players.filter((x) => x.team === 1).every((x) => !x.rounds), "cả đội phải được tính thắng");
+    g.finish(); must(g.g.players.every((x) => x.won === (x.team === 0) && x.gain === (x.team === 0 ? 2 : 0)), `điểm đội ${g.g.players.map((x) => x.gain)}`);
+  },
+  "Đấu đội: rời hết một đội thì hết ván, người vào thay vào đúng đội thiếu"() {
+    const g = openGame("boom", null, "ABCDE"); const all = ["An", "Bình", "Cường", "Dũng"].map((name) => g.addPlayer({ name })); g.act(all[0].id, "SETTINGS", { mode: "doi" }); g.act(all[0].id, "START"); const [x, y] = all.filter((p) => p.team === 1); g.leave(x.id); must(g.g.phase !== "END_GAME", "còn đồng đội mà đã hết"); const e = g.addPlayer({ name: "Em" }); must(e.team === 1, "vào nhầm đội"); g.leave(y.id); must(g.g.phase === "END_GAME", "mất cả đội mà chưa hết");
+  },
+  "Lửa đồng đội không gây hại; lửa của mình và của đối thủ thì có, kể cả khi cháy chung một ô"() {
+    const duo = (...at) => { const s = field(...at); s.ps.forEach((p, i) => { p.team = i % 2; }); return s; };
+    let s = duo([2, 0], [12, 10], [3, 0], [12, 8]); putBomb(s, s.ps[0]); s.ps[0].x = 8; run(s, FUSE); must(s.ps[2].alive, "đồng đội bị hạ"); s = duo([2, 0], [3, 0], [12, 10], [12, 8]); putBomb(s, s.ps[0]); s.ps[0].x = 8; run(s, FUSE); must(!s.ps[1].alive && s.ps[0].kills === 1, "đối thủ không sao");
+    s = duo([2, 0], [12, 10], [12, 8], [6, 0]); putBomb(s, s.ps[0]); run(s, FUSE); must(!s.ps[0].alive && s.ps[0].self === 1, "bom mình không hại mình");
+    s = duo([2, 0], [6, 0], [4, 0], [12, 10]); putBomb(s, s.ps[0]); putBomb(s, s.ps[1]); s.ps[0].x = 12; s.ps[1].x = 12; s.ps[1].y = 4; run(s, FUSE); must(!s.ps[2].alive && s.ps[1].kills === 1 && !s.ps[0].kills, "cháy chung một ô");
   },
   "Mạng nhanh chậm không đều: giữ đúng số nhịp máy kia đã đi"() {
-    const s = field([2, 0], [12, 10]); const p = s.ps[0]; steer(p, 1, 2, 0); run(s, 5); steer(p, 2, 0, 7); run(s, 6); must(p.ack === 2 && near(p.x, 2 + 7 * paceOf(0)), `đi ${(p.x - 2) / paceOf(0)} nhịp`);
+    const s = field([2, 0], [12, 10]); const p = s.ps[0]; steer(p, 1, 2, 0); run(s, 5); steer(p, 2, 0, 7); run(s, 6); must(p.ack === 2 && near(p.x, 2 + 7 * paceOf(BASE.speed)), `đi ${(p.x - 2) / paceOf(BASE.speed)} nhịp`);
   },
   "Một ván trọn: hiệp, điểm, người thắng, về phòng chờ"() {
     const g = openGame("boom", null, "ABCDE"); ["An", "Bình", "Cường"].forEach((name) => g.addPlayer({ name })); const [a, b, c] = g.g.players;
@@ -130,13 +153,13 @@ const tests = {
 function bots(games) {
   const sum = { rounds: 0, secs: 0, time: 0, draw: 0, self: 0, kills: 0, broke: 0, got: 0, maxMs: 0, ms: 0, beats: 0 };
   for (let k = 0; k < games; k++) {
-    const g = openGame("boom", null, "ABCDE"); g.addPlayer({ name: "Chủ" }); g.act(g.g.players[0].id, "BOTS", 1 + (k % 11)); g.g.players[0].bot = { s: 0, key: "", todo: [], says: [], mem: {} }; g.g.players[0].host = true; const chu = g.g.players[0].id;
-    g.act(chu, "SETTINGS", { size: process.env.CO || Object.keys(SIZES)[k % 3] });
+    const g = openGame("boom", null, "ABCDE"); g.addPlayer({ name: "Chủ" }); g.act(g.g.players[0].id, "BOTS", process.env.DOI ? 3 : 1 + (k % 3)); g.g.players[0].bot = { s: 0, key: "", todo: [], says: [], mem: {} }; g.g.players[0].host = true; const chu = g.g.players[0].id;
+    g.act(chu, "SETTINGS", { mode: process.env.DOI || k % 3 === 2 ? "doi" : "le", roundSec: 120 });
     g.people = () => [g.g.players[0]];
     g.act(chu, "START");
     for (let i = 0; i < 20000 && g.g.phase !== "END_GAME"; i++) {
       now += TICK;
-      if (g.g.phase === "FIGHT") { const t = performance.now(); g.judge = () => g.s.ps.filter((p) => p.alive).length < 2 || g.s.left <= 0; const { s } = g; g.beat(now); const d = performance.now() - t; sum.ms += d; sum.beats++; sum.maxMs = Math.max(sum.maxMs, d); if (g.g.phase === "SCORE") { sum.rounds++; sum.secs += s.t / 20; if (g.g.show.why === "time") sum.time++; if (!g.g.show.by) sum.draw++; } } else g.tick(now);
+      if (g.g.phase === "FIGHT") { const t = performance.now(); g.judge = () => g.s.ps.filter((p) => p.alive).length < 2 || g.s.left <= 0; const { s } = g; g.beat(now); const d = performance.now() - t; sum.ms += d; sum.beats++; sum.maxMs = Math.max(sum.maxMs, d); if (g.g.phase === "SCORE") { sum.rounds++; sum.secs += s.t / 20; if (g.g.show.why === "time") sum.time++; if (!g.g.show.by && g.g.show.team === null) sum.draw++; } } else g.tick(now);
     }
     must(g.g.phase === "END_GAME", `ván ${k} kẹt ở ${g.g.phase}`);
     g.g.players.forEach((p) => { sum.self += p.st.self; sum.kills += p.st.kills; sum.broke += p.st.broke; sum.got += p.st.got; });
@@ -148,6 +171,5 @@ function bots(games) {
 let bad = 0;
 for (const [name, f] of Object.entries(tests)) try { f(); console.log("  ĐẠT ", name); } catch (e) { bad++; console.log("  HỎNG", name, "-", e.message, e.stack.split("\n")[2]); }
 try { bots(Number(process.env.VAN) || 33); } catch (e) { bad++; console.log("  HỎNG bot -", e.message); }
-void BASE;
 console.log(bad ? `HỎNG ${bad}` : "ĐẠT luật Đặt Boom");
 process.exit(bad ? 1 : 0);

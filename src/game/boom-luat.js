@@ -5,35 +5,36 @@
  * Tọa độ tính theo ô: tâm ô (cột 3, hàng 5) là x = 3, y = 5. Ô số i = hàng * w + cột.
  */
 import { rnd, shuffle } from "./config.js";
-import { BASE, DIR, DROPS, FLAME, FUSE, ITEMS, MAPS, SAFE, SIZES, SLIDE, TOP, paceOf, sec } from "./boom-config.js";
+import { BASE, DIR, DROPS, FLAME, FUSE, ITEMS, MAPS, SAFE, SLIDE, TALL, TOP, WIDE, paceOf, sec, things } from "./boom-config.js";
 
 const FREE = 0; // ô trống
 const WALL = 1; // tường cứng
 const BRICK = 2; // gạch vỡ được
 const LEFT = 0.9; // rời tâm quả bom chừng này là coi như đã bước ra hẳn
 
-/** Chỗ xuất phát, xếp sao cho ít người thì đứng xa nhau. */
-function spots(w, h) {
-  const mx = (w - 1) / 2; const my = (h - 1) / 2;
-  const even = (n) => n - (n % 2);
-  const a = [[0, 0], [w - 1, h - 1], [w - 1, 0], [0, h - 1], [even(mx), 0], [even(mx), h - 1], [0, even(my)], [w - 1, even(my)]];
-  return w < 17 ? a : [...a, [even(Math.floor(w / 4)), even(my)], [w - 1 - even(Math.floor(w / 4)), even(my)], [even(mx), even(Math.floor(h / 4)) + 2], [even(mx), h - 3 - even(Math.floor(h / 4))]];
+/** Bốn góc. Hai góc đầu chéo nhau, để hai người thì đứng xa nhau. */
+const CORNERS = [[0, 0], [WIDE - 1, TALL - 1], [WIDE - 1, 0], [0, TALL - 1]];
+/** Ai đứng góc nào. Đấu đội thì mỗi đội một bên, bên nào thì bốc thăm. */
+function seats(ids, teams) {
+  if (!teams) return shuffle(CORNERS.slice(0, ids.length));
+  const flip = rnd(2);
+  const side = [0, 1].map((t) => shuffle(CORNERS.filter(([x]) => (x === 0) === (t === flip))));
+  return ids.map((_, i) => side[teams[i]].pop());
 }
 
-/** Dựng bàn cho các người chơi ids. */
-function arena(ids, { drop, roundSec, size = "vua", map = "san-thuong" }) {
-  const [w, h] = SIZES[size][ids.length > 6 ? 2 : 1];
-  const [, , , full, gear] = SIZES[size];
-  const { wall } = MAPS[map];
-  const at = spots(w, h).slice(0, ids.length);
-  const far = (c, r) => Math.min(...at.map(([x, y]) => Math.abs(x - c) + Math.abs(y - r)));
-  const grid = [];
-  const bricks = [];
-  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
-    const i = r * w + c;
-    grid[i] = wall(c, r, Math.min(c, w - 1 - c), Math.min(r, h - 1 - r), (w - 1) / 2, (h - 1) / 2) ? WALL : FREE;
-    // Quanh chỗ xuất phát luôn trống, đủ để đặt quả đầu tiên rồi chạy.
-    if (!grid[i] && far(c, r) > 2 && rnd(100) < full) { grid[i] = BRICK; bricks.push(i); }
+/** Dựng bàn cho các người chơi ids. teams: đội 0 hoặc 1 của từng người, bỏ trống là đấu lẻ. */
+function arena(ids, { drop, roundSec, map, teams = null }) {
+  const [w, h] = [WIDE, TALL];
+  const at = seats(ids, teams);
+  const gap = (list, c, r) => Math.min(...list.map(([x, y]) => Math.abs(x - c) + Math.abs(y - r)));
+  const far = (c, r) => gap(at, c, r);
+  const grid = Array(w * h).fill(FREE);
+  things(map).forEach((t) => { for (let r = t.r; r < t.r + t.h; r++) for (let c = t.c; c < t.c + t.w; c++) grid[r * w + c] = WALL; });
+  // Đồ vỡ được: bốc thăm cho một góc rồi lật sang ba góc kia, nên bàn gọn mắt và công bằng. Quanh chỗ xuất phát luôn trống, đủ để đặt quả đầu tiên rồi chạy.
+  const bricks = []; const room = [];
+  for (let r = 0; r <= h >> 1; r++) for (let c = 0; c <= w >> 1; c++) if (!grid[r * w + c] && gap(CORNERS, c, r) > 2) room.push([c, r]);
+  for (const [c, r] of shuffle(room).slice(0, Math.round((room.length * MAPS[map].full) / 100))) {
+    for (const i of new Set([r * w + c, r * w + w - 1 - c, (h - 1 - r) * w + c, (h - 1 - r) * w + w - 1 - c])) { grid[i] = BRICK; bricks.push(i); }
   }
   // Chia đồ đều cho các góc: mỗi góc lần lượt nhận một món, nên không ai xuất phát ở chỗ giàu hơn.
   const near = at.map(() => []);
@@ -47,12 +48,13 @@ function arena(ids, { drop, roundSec, size = "vua", map = "san-thuong" }) {
     const i = near[q].pop();
     if (i !== undefined) { hide[i] = bag(far(i % w, Math.floor(i / w)) > 4); n--; }
   }
-  const order = shuffle(at.map((_, i) => i));
   return {
     w, h, map, t: 0, left: sec(roundSec), grid, hide, items: {}, bombs: [], no: 0, fl: {},
-    ps: ids.map((id, i) => { const [x, y] = at[order[i]]; return { id, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, ...Object.fromEntries(Object.entries(gear).map(([k, n]) => [k, BASE[k] + n])), inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0 }; }),
+    ps: ids.map((id, i) => { const [x, y] = at[i]; return { id, team: teams ? teams[i] : null, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0 }; }),
   };
 }
+/** Hai người khác nhau có cùng đội không. */
+const mates = (p, q) => !!p && !!q && p !== q && p.team !== null && p.team === q.team;
 
 const cell = (s, c, r) => (c < 0 || r < 0 || c >= s.w || r >= s.h ? WALL : s.grid[r * s.w + c]);
 const cellOf = (s, p) => Math.round(p.y) * s.w + Math.round(p.x);
@@ -186,7 +188,7 @@ function step(s) {
   for (let q = 0; q < queue.length; q++) {
     const b = queue[q];
     const { cells, bricks } = rays(s, b); // gạch chỉ biến mất sau khi cả chuỗi nổ xong, nên hai quả nổ cùng lúc cùng bị chặn
-    for (const i of cells) { lit[i] = lit[i] || b.o; for (const x of s.bombs) if (!queue.includes(x) && cellOf(s, x) === i) queue.push(x); }
+    for (const i of cells) { (lit[i] = lit[i] || new Set()).add(b.o); for (const x of s.bombs) if (!queue.includes(x) && cellOf(s, x) === i) queue.push(x); }
     bricks.forEach((i) => { if (!broken.has(i)) broken.set(i, b.o); });
     ev.push(["f", cells, b.n]);
   }
@@ -200,14 +202,17 @@ function step(s) {
       const p = s.ps.find((x) => x.id === by); if (p) p.broke++;
       if (s.hide[i]) { s.items[i] = s.hide[i]; delete s.hide[i]; ev.push(["i", i, s.items[i]]); }
     });
-    Object.entries(lit).forEach(([i, o]) => { s.fl[i] = { t: s.t + FLAME, o }; });
+    // Nhớ lửa của những ai, vì lửa đồng đội không gây hại. Ô còn cháy từ trước thì cộng dồn.
+    Object.entries(lit).forEach(([i, o]) => { s.fl[i] = { t: s.t + FLAME, o: [...new Set([...o, ...(s.fl[i]?.o || [])])] }; });
   }
   s.ps.forEach((p, k) => {
     const f = p.alive && s.fl[cellOf(s, p)];
     if (!f || s.t < p.inv) return;
+    const from = f.o.map((id) => s.ps.find((x) => x.id === id)).filter((q) => !mates(p, q));
+    if (!from.length) return;
     if (p.shield) { p.shield = 0; p.inv = s.t + SAFE; ev.push(["s", k], stat(p, k)); return; }
     p.alive = false; p.d = 0;
-    const by = s.ps.findIndex((x) => x.id === f.o);
+    const by = s.ps.indexOf(from.find((q) => q && q !== p) || from[0]); // trúng cả lửa của mình lẫn của đối thủ thì tính cho đối thủ
     if (by === k) p.self++; else if (by >= 0) s.ps[by].kills++;
     ev.push(["d", k, by]);
   });
@@ -232,6 +237,6 @@ const cm = (v) => Math.round(v * 1000);
 const line = (s, p) => [cm(p.x), cm(p.y), p.face, (p.alive ? 1 : 0) + (s.t < p.inv ? 2 : 0) + (p.d ? 4 : 0), p.ack, p.since];
 const bombLine = (s, b) => [b.n, cm(b.x), cm(b.y), s.ps.findIndex((p) => p.id === b.o), b.fuse, b.pass.map((id) => s.ps.findIndex((p) => p.id === id))];
 const pack = (s, e) => ({ t: s.t, l: s.left, p: s.ps.map((p) => line(s, p)), b: s.bombs.map((b) => bombLine(s, b)), e });
-const whole = (s) => ({ ...pack(s, []), w: s.w, h: s.h, m: s.map, g: s.grid.join(""), i: Object.entries(s.items).map(([i, k]) => [Number(i), k]), ids: s.ps.map((p) => p.id), c: s.ps.map((p) => STATS.map((x) => p[x])) });
+const whole = (s) => ({ ...pack(s, []), w: s.w, h: s.h, m: s.map, g: s.grid.join(""), i: Object.entries(s.items).map(([i, k]) => [Number(i), k]), ids: s.ps.map((p) => p.id), tm: s.ps[0]?.team === null ? null : s.ps.map((p) => p.team), c: s.ps.map((p) => STATS.map((x) => p[x])) });
 
-export { BRICK, FREE, STATS, WALL, arena, bombAt, blocked, cell, cellOf, kickBomb, move, pack, putBomb, rays, step, steer, whole };
+export { BRICK, FREE, STATS, WALL, arena, bombAt, blocked, cell, cellOf, kickBomb, mates, move, pack, putBomb, rays, step, steer, whole };

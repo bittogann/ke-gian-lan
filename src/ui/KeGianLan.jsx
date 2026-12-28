@@ -12,7 +12,7 @@ import { LogIn, ShieldCheck, BookOpen, Check, ChevronRight, Camera, UserPlus, Pe
   Play, Plus, Search, Send, Share2, Siren, Sparkles, Trophy, Users, ScrollText, Volume2, VolumeX, WifiOff, Zap,
 } from "lucide-react";
 
-import { CLOWN, COINS, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TALK_GAP, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName,
+import { CLOWN, COINS, MAX_PLAYERS, MAX_WAVES, MINUTES, MIN_CLOWN, MIN_PLAYERS, MIN_WHITE, NAME_MAX, NAME_WORDS, TALK_GAP, TITLES, TOSSES, VOTE_SECONDS, WHITE, cleanCode, cleanName, seatsOf,
   maxCheats, norm, tossable, withClown, withWhite, words } from "../game/config.js";
 import { hasBad } from "../game/filter.js";
 import { FriendlyError, detectKey, generatePair, generateWords } from "../game/ai.js";
@@ -44,7 +44,7 @@ const GAMES = {
   spy: { name: "Gián Điệp", from: 3, about: "Ai đang cầm từ khóa khác cả bàn?", Art: Hero, bg: "#0A56C2" },
   wolf: { name: "Ma Sói", from: 5, about: "Đêm Sói cắn, ngày cả làng truy tìm.", Art: WolfScene, bg: "#141C4A" },
   draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Vẽ cho cả phòng đoán, hoặc thi vẽ chấm sao.", Art: DrawScene, bg: "#0B7A55" },
-  boom: { name: "Đặt Boom", from: 2, about: "Đặt bom, né lửa, ai trụ lại cuối cùng thì thắng.", Art: BoomScene, bg: "#1D6FD6" },
+  boom: { name: "Đặt Boom", from: 2, to: 4, about: "Đặt bom, né lửa. Đấu lẻ hoặc chia đội 2 đấu 2.", Art: BoomScene, bg: "#1D6FD6" },
 };
 const gameName = (view) => GAMES[view?.game]?.name || GAMES.spy.name;
 
@@ -119,11 +119,11 @@ function Rules({ game, onClose }) {
 /** Chọn game: lúc tạo phòng, hoặc đổi trong phòng chờ. */
 const GamePicker = ({ now, solo, onPick }) => (
   <div className="flex-1 flex flex-col justify-center gap-4">
-    {Object.entries(GAMES).filter(([key]) => !solo || !KITS[key].noBots).map(([key, { name, from, about, Art, bg }]) => (
+    {Object.entries(GAMES).filter(([key]) => !solo || !KITS[key].noBots).map(([key, { name, from, to, about, Art, bg }]) => (
       <button key={key} type="button" data-testid={`game-${key}`} aria-pressed={now ? now === key : undefined} onClick={() => { Sound.unlock(); Sound.tap(); onPick(key); }} className={`sticker mx-1 rounded-3xl overflow-hidden text-left active:scale-[.98] transition-transform`} style={{ background: bg }}>
         <Art className="block w-full h-[clamp(52px,calc(25dvh_-_112px),176px)]" />
         <span className="block bg-[#DCEBFC] text-[#0B0B0F] px-4 py-2.5 border-t-[3px] border-[#0B0B0F]">
-          <span className="flex items-baseline justify-between gap-2"><b className="comic text-[30px] leading-tight">{name}</b><b className="text-[14px] whitespace-nowrap">{now === key ? "Đang chọn" : solo ? "" : `Từ ${from} người`}</b></span>
+          <span className="flex items-baseline justify-between gap-2"><b className="comic text-[30px] leading-tight">{name}</b><b className="text-[14px] whitespace-nowrap">{now === key ? "Đang chọn" : solo ? "" : to ? `${from} tới ${to} người` : `Từ ${from} người`}</b></span>
           <span className="block text-[15px] font-medium leading-snug">{about}</span>
         </span>
       </button>
@@ -447,9 +447,9 @@ function FindRoom({ onBack, onPick }) {
       {error && <Alert>{error}</Alert>}
       <div className="flex-1 min-h-0 overflow-y-auto noscroll flex flex-col gap-2" aria-live="polite">
         {rooms.map((x) => (
-          <button key={x.code} type="button" data-testid="room" disabled={x.n >= MAX_PLAYERS} onClick={() => onPick(x.code)} className={`${GLASS} shrink-0 p-2 pr-4 flex items-center gap-3 text-left disabled:opacity-50`}>
+          <button key={x.code} type="button" data-testid="room" disabled={x.n >= seatsOf(x.game)} onClick={() => onPick(x.code)} className={`${GLASS} shrink-0 p-2 pr-4 flex items-center gap-3 text-left disabled:opacity-50`}>
             <Face i={x.avatar} className="w-14 h-14 shrink-0" />
-            <span className="flex-1 min-w-0"><b className="block truncate">Phòng của {x.host}</b><span className="block text-[14px] text-slate-300"><b className="text-[#BBD9FA]">{gameName(x)}</b>, {x.n}/{MAX_PLAYERS} người, {x.n >= MAX_PLAYERS ? "đã đủ" : x.playing ? "đang chơi" : "đang chờ"}</span></span>
+            <span className="flex-1 min-w-0"><b className="block truncate">Phòng của {x.host}</b><span className="block text-[14px] text-slate-300"><b className="text-[#BBD9FA]">{gameName(x)}</b>, {x.n}/{seatsOf(x.game)} người, {x.n >= seatsOf(x.game) ? "đã đủ" : x.playing ? "đang chơi" : "đang chờ"}</span></span>
             <ChevronRight className="shrink-0 text-slate-400" />
           </button>
         ))}
@@ -616,6 +616,7 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
   };
   const kit = KITS[view.game] || SpySetup;
   const min = kit.minFor?.(s) ?? kit.min;
+  const max = kit.max || MAX_PLAYERS;
   const { main, more } = kit.summary({ s, n, isHost, hint });
   const practice = view.players.some((p) => p.bot) && view.players.filter((p) => !p.bot).length < COINS.people;
   const [swap, setSwap] = useState(false);
@@ -645,13 +646,14 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
         {s.open && live < min && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="waiting">Cần thêm {min - live} người. Ai bấm Chơi nhanh sẽ vào phòng này.</p>}
         <div className="shrink-0 flex gap-3 mx-1">
           <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" onClick={onFriends}><UserPlus size={20} />Mời bạn bè</Btn>
-          {isHost && !kit.noBots && live >= min && n < MAX_PLAYERS && <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" disabled={view.busy} onClick={() => ctl.act("BOTS", 1)}><BotIcon size={20} />Thêm bot</Btn>}
+          {isHost && !kit.noBots && live >= min && n < max && <Btn kind="ghost" className="flex-1 !px-2 whitespace-nowrap" disabled={view.busy} onClick={() => ctl.act("BOTS", 1)}><BotIcon size={20} />Thêm bot</Btn>}
         </div>
         <div className="shrink-0 flex items-center justify-between gap-3 px-1 -mb-2" data-testid="game">
           <span className="comic text-[30px] leading-tight">{gameName(view)}</span>
           {isHost && <button type="button" onClick={() => setSwap(true)} className="min-h-[44px] font-bold text-[#F59E0B]">Đổi game</button>}
         </div>
         {kit.Mode && isHost && <kit.Mode s={s} set={ctl.settings} />}
+        {kit.Teams && <kit.Teams view={view} me={me} isHost={isHost} act={ctl.act} />}
         <Grid compact players={view.players} me={me} onKick={isHost ? ctl.kick : null} tag={(p) => (p.score ? `${p.score} điểm` : "")} />
         {practice && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="practice">Ván có bot cần từ 3 người thật mới tính xếp hạng và xu.</p>}
         {view.games > 0 && (

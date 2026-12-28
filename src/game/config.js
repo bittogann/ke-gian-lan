@@ -2,6 +2,9 @@
 
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
+/** Game nào ít chỗ hơn thì ghi ở đây. */
+const SEATS = { boom: 4 };
+const seatsOf = (kind) => SEATS[kind] || MAX_PLAYERS;
 const MAX_WORDS = 3; // từ khóa và tên chủ đề dài tối đa 3 từ, đếm theo dấu cách
 const T = { reveal: 10, turn: 60, vote: 30, resolve: 8, comeback: 15 };
 const GRACE_MS = 60000; // mất kết nối quá chừng này trong ván thì bị loại, ở phòng chờ thì nhường ghế
@@ -109,4 +112,4 @@ const TITLES = {
   lost: { name: "Lạc Hướng", say: (n) => `Bầu nhầm ${n} lần` },
 };
 
-export { TITLES, MIN_PLAYERS, MAX_PLAYERS, MAX_WORDS, T, GRACE_MS, HOST_GRACE_MS, BUSY_MS, WHITE, MIN_WHITE, CLOWN, MIN_CLOWN, MINUTES, MAX_WAVES, VOTE_SECONDS, EMOTES, EMOTE_GAP, ENTER_GAP, TALK_GAP, TOSSES, START_COINS, GIFT, HAVE_MAX, COINS, TOSS_GAP, TOSS_MAX, tossable, DEFAULTS, rnd, shuffle, uid, newCode, cleanCode, NAME_WORDS, NAME_MAX, words, cleanName, norm, withWhite, withClown, maxCheats, FACES, faceIndex, tellsWord, pairProblem };
+export { TITLES, MIN_PLAYERS, MAX_PLAYERS, seatsOf, MAX_WORDS, T, GRACE_MS, HOST_GRACE_MS, BUSY_MS, WHITE, MIN_WHITE, CLOWN, MIN_CLOWN, MINUTES, MAX_WAVES, VOTE_SECONDS, EMOTES, EMOTE_GAP, ENTER_GAP, TALK_GAP, TOSSES, START_COINS, GIFT, HAVE_MAX, COINS, TOSS_GAP, TOSS_MAX, tossable, DEFAULTS, rnd, shuffle, uid, newCode, cleanCode, NAME_WORDS, NAME_MAX, words, cleanName, norm, withWhite, withClown, maxCheats, FACES, faceIndex, tellsWord, pairProblem };

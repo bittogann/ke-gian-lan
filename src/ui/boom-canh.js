@@ -6,7 +6,8 @@
  * Bóng đổ chỉ tính lại khi có gạch vỡ; người, bom và đồ dùng bóng tròn vẽ sẵn. Máy chậm thì tự giảm độ nét.
  */
 import * as THREE from "three";
-import { INK, geo, box, sph, cyl, cone, cap, tor, dome, patch, ext, bolt, flame, shield, drill, star, tex, disc, line, toon, MATS, part, G, tidy, compile, solid } from "./boom-hinh.js";
+import { INK, geo, box, sph, cyl, cone, cap, tor, dome, patch, ext, star, tex, disc, line, toon, MATS, part, G, tidy, compile, solid } from "./boom-hinh.js";
+import { TALL, WIDE, things } from "../game/boom-config.js";
 import { MAPS } from "./boom-map.js";
 
 const TILT = Math.sin(57.5 * (Math.PI / 180)); // máy quay nhìn chéo từ trên xuống
@@ -90,29 +91,24 @@ function hero(who) {
   return { root, spin, ...bits };
 }
 
-/* ── Vật trên bàn ── */
-function props() {
-  const ring = (c) => [part(cyl(0.36, 0.4, 0.07), "#ffffff", [0, 0.05, 0]), part(cyl(0.29, 0.29, 0.02), c, [0, 0.09, 0], { bare: true, basic: true })];
-  const token = (c, ...a) => { const g = G(...a); g.position.y = 0.5; g.rotation.x = -0.5; g.scale.setScalar(1.12); return G(ring(c), g); };
-  return {
-    bomb: G(part(sph(0.36, 20), "#20293f", [0, 0.37, 0]), part(sph(0.09, 10), "#8fb4e8", [-0.15, 0.55, 0.235, 0, 0, 0.6, [1, 0.6, 0.4]], { bare: true, basic: true }), part(cyl(0.12, 0.13, 0.12, 14), "#4b93e6", [0.1, 0.73, 0.02, 0, 0, -0.25]), part(tor(0.15, 0.03, 2.2), "#c9a06a", [0.26, 0.8, 0.02, 0, 0, 0.75])),
-    spark: G(part(ext("tia", star, 0.03, 0.012), "#ffb31a", [0, 0, 0], { basic: true }), part(sph(0.06, 8), "#ffffff", [0, 0, 0.05], { basic: true, bare: true })),
-    items: {
-      bomb: token("#1f6fe0", part(sph(0.22), "#3b8bff", [0, 0, 0]), part(cyl(0.07, 0.08, 0.09, 10), "#dce9fc", [0.07, 0.22, 0, 0, 0, -0.25]), part(box(0.2, 0.07, 0.05, 0.015), "#ffffff", [0, 0, 0.24], { basic: true, bare: true }), part(box(0.07, 0.2, 0.05, 0.015), "#ffffff", [0, 0, 0.24], { basic: true, bare: true })),
-      fire: token("#ff6a1f", part(ext("lua", flame), "#ff6a1f", [0, 0, 0]), part(ext("lua", flame), "#ffe14d", [0, -0.07, 0.04, 0, 0, 0, [0.52, 0.52, 1]], { bare: true })),
-      speed: token("#ffcf2e", part(ext("set", bolt), "#ffcf2e", [0, 0, 0])),
-      shield: token("#18b87c", part(ext("khien", shield), "#18b87c", [0, 0, 0]), part(ext("khien", shield), "#eafff6", [0, 0, 0.04, 0, 0, 0, [0.5, 0.5, 1]], { bare: true })),
-      kick: token("#a855f7", part(box(0.2, 0.36, 0.2, 0.06), "#a855f7", [-0.08, 0.06, 0]), part(box(0.42, 0.18, 0.22, 0.08), "#a855f7", [0.04, -0.17, 0]), part(box(0.46, 0.06, 0.24, 0.02), "#ffffff", [0.04, -0.28, 0])),
-      pierce: token("#ef4444", part(ext("mui", drill), "#ef4444", [0, 0, 0])),
-    },
-    bit: G(part(box(0.17, 0.13, 0.12, 0.03), "#d99a55", [0, 0, 0])),
-    bitBlue: G(part(box(0.15, 0.13, 0.12, 0.03), "#4b93e6", [0, 0, 0])),
-  };
-}
+/** Tia lửa ở đầu ngòi. */
+const spark = () => G(part(ext("tia", star, 0.03, 0.012), "#ffb31a", [0, 0, 0], { basic: true }), part(sph(0.06, 8), "#ffffff", [0, 0, 0.05], { basic: true, bare: true }));
+const chip = (c) => G(part(box(0.16, 0.13, 0.12, 0.03), c, [0, 0, 0]));
 /** Khối lửa: viền chung nằm dưới, ba lớp cam, vàng, trắng chồng lên nhau. */
 const puff = (g, color, order, ink) => { const c = tidy(g); return [...(ink ? [{ geo: c, mat: MATS.union, order: 1 }] : []), { geo: c, mat: new THREE.MeshBasicMaterial({ color }), order }]; };
 
 const hash = (i) => { let x = (i + 11) * 2654435761; x = (x ^ (x >>> 15)) * 2246822519; return ((x ^ (x >>> 13)) >>> 0) / 4294967296; };
+
+/** Mỗi ô dùng loại đồ vỡ nào: cân bốn góc như bàn đấu, và không giống ô bên trái hay ô phía trên. */
+function kinds(n) {
+  const out = [];
+  for (let r = 0; r <= TALL >> 1; r++) for (let c = 0; c <= WIDE >> 1; c++) {
+    const list = [...Array(n).keys()].filter((k) => k !== out[r * WIDE + c - 1] && (!r || k !== out[(r - 1) * WIDE + c]));
+    const k = list[Math.floor(hash(r * 37 + c * 5) * list.length)];
+    for (const [x, y] of [[c, r], [WIDE - 1 - c, r], [c, TALL - 1 - r], [WIDE - 1 - c, TALL - 1 - r]]) out[y * WIDE + x] = k;
+  }
+  return out;
+}
 
 /* ── Cảnh ── */
 class BoomScene {
@@ -121,67 +117,69 @@ class BoomScene {
     this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.shadowMap.autoUpdate = false;
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.cam = new THREE.PerspectiveCamera(11, 1, 1, 200);
-    this.lib = null; this.kits = {}; this.slow = 0; this.seen = 0; this.time = 0;
+    this.kits = {}; this.slow = 0; this.seen = 0; this.time = 0;
   }
   /** Dựng bàn mới. world: { w, h, grid, key }, who: mỗi người một { look, hat, color }. */
   load(world, who) {
     this.clear();
     const scene = this.scene = new THREE.Scene();
     const { w, h, grid } = world;
-    const map = MAPS[world.map] || MAPS["san-thuong"];
+    const map = MAPS[world.map];
     Object.assign(this, { w, h });
     this.gl.setClearColor(map.sky, 1);
-    const lib = this.lib = this.lib || props();
     const parts = this.parts = this.parts || {
-      bomb: compile(lib.bomb), spark: compile(lib.spark), bit: compile(lib.bit), bitBlue: compile(lib.bitBlue),
-      items: Object.fromEntries(Object.entries(lib.items).map(([k, g]) => [k, compile(g)])),
+      spark: compile(spark()),
       red: puff(sph(1, 9), "#ff5a12", 2, true), tip: puff(cone(1, 2.1, 8), "#ff5a12", 2, true), gold: puff(sph(1, 8), "#ffb21a", 3), pale: puff(sph(1, 8), "#fff3b0", 4), smoke: puff(sph(1, 12), "#e9f2ff", 2, true),
       shade: [{ geo: new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: "#12305f", transparent: true, opacity: 0.38, depthWrite: false }), order: 0 }],
       ring: [{ geo: new THREE.RingGeometry(0.82, 1, 28).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: "#ffcf2e", transparent: true, opacity: 0.95, depthWrite: false }), order: 0 }],
     };
-    const kit = this.kits[world.map] = this.kits[world.map] || Object.fromEntries(Object.entries(map.blocks()).map(([k, l]) => [k, l.map((g) => compile(g))])); // gạch và tường của bản đồ này
+    // Đồ vỡ được, bom, vật phẩm và mảnh vỡ của bản đồ này.
+    const kit = this.kits[world.map] = this.kits[world.map] || {
+      bricks: map.bricks().map((g) => compile(g)), bomb: compile(map.bomb()), bits: map.bits.map((c) => compile(chip(c))),
+      items: Object.fromEntries(Object.entries(map.items()).map(([k, g]) => [k, compile(g)])),
+    };
     parts.shade[0].mat.color.set(map.shade);
     const n = w * h;
     this.pools = {
-      bricks: kit.bricks.map((p) => new Pool(scene, p, n, { cast: true, receive: true })), walls: kit.walls.map((p) => new Pool(scene, p, n, { cast: true, receive: true })),
-      bomb: new Pool(scene, parts.bomb, 80), hot: new Pool(scene, parts.bomb.map((p) => (p.mat === MATS.toon ? { ...p, mat: this.hotMat = this.hotMat || toon({ vertexColors: true, emissive: "#c0261a" }) } : p)), 80), spark: new Pool(scene, parts.spark, 80), bit: new Pool(scene, parts.bit, 90), bitBlue: new Pool(scene, parts.bitBlue, 60),
-      items: Object.fromEntries(Object.entries(parts.items).map(([k, p]) => [k, new Pool(scene, p, 60)])),
+      bricks: kit.bricks.map((p) => new Pool(scene, p, n, { cast: true, receive: true })),
+      bomb: new Pool(scene, kit.bomb, 80), hot: new Pool(scene, kit.bomb.map((p) => (p.mat === MATS.toon ? { ...p, mat: this.hotMat = this.hotMat || toon({ vertexColors: true, emissive: "#c0261a" }) } : p)), 80), spark: new Pool(scene, parts.spark, 80), bit: new Pool(scene, kit.bits[0], 90), bit2: new Pool(scene, kit.bits[1], 60),
+      items: Object.fromEntries(Object.entries(kit.items).map(([k, p]) => [k, new Pool(scene, p, 60)])),
       red: new Pool(scene, parts.red, n * 5), tip: new Pool(scene, parts.tip, 200), gold: new Pool(scene, parts.gold, n * 4), pale: new Pool(scene, parts.pale, n), smoke: new Pool(scene, parts.smoke, 60),
       shade: new Pool(scene, parts.shade, 200), ring: new Pool(scene, parts.ring, 2),
     };
     this.floor(map);
-    this.town(map);
+    this.town(map, world.map);
     const sun = new THREE.DirectionalLight(...map.sun); sun.position.set(-6, 13, 6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -w / 2 - 2, right: w / 2 + 2, top: h / 2 + 2, bottom: -h / 2 - 2, far: 40 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0006;
     scene.add(sun, new THREE.AmbientLight(...map.air));
     this.sun = sun;
     this.heroes = who.map((x) => { const o = hero(x); scene.add(o.root); o.turn = 0; o.walk = Math.random() * 6; o.fall = 0; return o; });
     this.blasts = []; this.bits = []; this.puffs = [];
+    this.kind = kinds(kit.bricks.length);
     this.blocks(grid);
     if (this.area) this.resize(...this.area);
   }
   X(c) { return c - (this.w - 1) / 2; }
   Z(r) { return r - (this.h - 1) / 2; }
   blocks(grid) {
-    const { bricks, walls } = this.pools;
-    [...bricks, ...walls].forEach((p) => p.begin());
-    grid.forEach((v, i) => {
-      if (!v) return;
-      const x = this.X(i % this.w); const z = this.Z(Math.floor(i / this.w)); const k = hash(i);
-      if (v === 2) bricks[Math.floor(k * 2.999)].add(x, 0, z, 1, (hash(i + 500) - 0.5) * 0.1);
-      else walls[(Math.floor(i / this.w) + (i % this.w)) % 4 && k < 0.8 ? 0 : 1].add(x, 0, z);
-    });
-    [...bricks, ...walls].forEach((p) => p.end());
+    const { bricks } = this.pools;
+    bricks.forEach((p) => p.begin());
+    grid.forEach((v, i) => { if (v === 2) bricks[this.kind[i]].add(this.X(i % this.w), 0, this.Z(Math.floor(i / this.w)), 1, (hash(i + 500) - 0.5) * 0.12); });
+    bricks.forEach((p) => p.end());
     this.gl.shadowMap.needsUpdate = true;
   }
   floor(map) {
     const { w, h, scene } = this; const px = 96;
-    const t = tex(w * px, h * px, (x) => { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { x.save(); x.translate(c * px, r * px); map.tile(x, c, r, hash(r * 31 + c), px); x.restore(); } });
+    const t = tex(w * px, h * px, (x) => { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { x.save(); x.translate(c * px, r * px); map.tile(x, c, r, hash(r * 31 + c), px); x.restore(); } map.floor?.(x, w * px, h * px, px); });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), toon({ map: t })); m.receiveShadow = true; this.ground = m; scene.add(m);
   }
-  /** Sàn kê, lan can và cảnh vật chung quanh, gộp hết thành một khối. */
-  town(map) {
+  /** Vật cứng trên bàn, rồi sàn kê, lan can và cảnh vật chung quanh. Không thứ nào đổi trong hiệp nên gộp lại cho nhẹ. */
+  town(map, world) {
     const { w, h, scene } = this; const hw = w / 2; const hh = h / 2; const [side, top] = map.rail;
+    const hard = things(world).map((t) => { const g = map.walls[t.k](t); const o = G(g); o.position.set(this.X(t.c + (t.w - 1) / 2), 0, this.Z(t.r + (t.h - 1) / 2)); return o; });
+    this.hard = solid(compile(G(hard)));
+    this.hard.traverse((o) => { if (o.isMesh && !(o.material instanceof THREE.ShaderMaterial)) o.castShadow = o.receiveShadow = true; });
+    scene.add(this.hard);
     const a = [part(box(w + 0.9, 3, h + 0.9, 0.1), side, [0, -1.53, 0])];
     for (const k of [-1, 1]) a.push(part(box(0.3, 0.5, h + 1, 0.08), top, [k * (hw + 0.2), 0.2, 0]), part(box(w + 0.7, 0.5, 0.3, 0.08), top, [0, k > 0 ? 0.02 : 0.2, k * (hh + 0.2) + (k > 0 ? 0.12 : 0)]));
     this.around = solid(compile(G(a, map.around(hw, hh))));
@@ -226,7 +224,7 @@ class BoomScene {
   }
   crumble(i) {
     const x = this.X(i % this.w); const z = this.Z(Math.floor(i / this.w));
-    for (let k = 0; k < 6; k++) { const a = Math.random() * 6.3; const v = 1 + Math.random() * 2.4; this.bits.push({ x, y: 0.5, z, vx: Math.cos(a) * v, vy: 3 + Math.random() * 3, vz: Math.sin(a) * v, r: Math.random() * 6, s: 0.8 + Math.random() * 0.7, blue: k % 3 === 0, age: 0 }); }
+    for (let k = 0; k < 6; k++) { const a = Math.random() * 6.3; const v = 1 + Math.random() * 2.4; this.bits.push({ x, y: 0.5, z, vx: Math.cos(a) * v, vy: 3 + Math.random() * 3, vz: Math.sin(a) * v, r: Math.random() * 6, s: 0.8 + Math.random() * 0.7, other: k % 3 === 0, age: 0 }); }
     if (this.bits.length > 140) this.bits.splice(0, this.bits.length - 140);
   }
   poof(x, z, n = 6) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.3; this.puffs.push({ x: this.X(x), z: this.Z(z), dx: Math.cos(a), dz: Math.sin(a), age: 0 }); } }
@@ -236,7 +234,7 @@ class BoomScene {
     if (!this.scene) return;
     const { pools: P } = this; const T = (this.time += dt);
     this.look(f.ps.find((p) => p.me && p.alive) || null, dt);
-    const all = [P.bomb, P.hot, P.spark, P.bit, P.bitBlue, P.red, P.tip, P.gold, P.pale, P.smoke, P.shade, P.ring, ...Object.values(P.items)];
+    const all = [P.bomb, P.hot, P.spark, P.bit, P.bit2, P.red, P.tip, P.gold, P.pale, P.smoke, P.shade, P.ring, ...Object.values(P.items)];
     all.forEach((p) => p.begin());
     f.items.forEach(([i, k]) => { const x = this.X(i % this.w); const z = this.Z(Math.floor(i / this.w)); P.items[k]?.add(x, 0.06 + Math.sin(T * 3.4 + i) * 0.05, z, 1); P.shade.add(x + 0.06, 0.012, z, 0.42); });
     f.bombs.forEach((b) => {
@@ -275,7 +273,7 @@ class BoomScene {
       if (c.end) for (const [q, out] of [[0, 0.55], [0.26, 0.42], [-0.26, 0.42]]) P.tip.add(c.x + c.dx * out - c.dz * q, 0.3, c.z + c.dz * out + c.dx * q, [0.17 * k, 0.17 * k, 0.17 * k], 0, c.dz * 1.571, -c.dx * 1.571);
     }));
     this.bits = this.bits.filter((q) => (q.age += dt) < 0.8);
-    this.bits.forEach((q) => { q.vy -= 14 * dt; q.x += q.vx * dt; q.z += q.vz * dt; q.y = Math.max(0.08, q.y + q.vy * dt); (q.blue ? P.bitBlue : P.bit).add(q.x, q.y, q.z, q.s * Math.min(1, (0.8 - q.age) * 5), q.r + q.age * 6, q.r + q.age * 8); });
+    this.bits.forEach((q) => { q.vy -= 14 * dt; q.x += q.vx * dt; q.z += q.vz * dt; q.y = Math.max(0.08, q.y + q.vy * dt); (q.other ? P.bit2 : P.bit).add(q.x, q.y, q.z, q.s * Math.min(1, (0.8 - q.age) * 5), q.r + q.age * 6, q.r + q.age * 8); });
     this.puffs = this.puffs.filter((q) => (q.age += dt) < 0.45);
     this.puffs.forEach((q) => { const k = q.age / 0.45; P.smoke.add(q.x + q.dx * k * 0.7, 0.3 + k * 0.4, q.z + q.dz * k * 0.7, 0.2 * Math.sin(Math.PI * Math.min(1, k + 0.25))); });
     all.forEach((p) => p.end());
@@ -291,7 +289,7 @@ class BoomScene {
     this.scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
     this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose();
     this.sun.shadow.dispose?.();
-    [...(this.heroes || []).map((x) => x.root), this.around].forEach((g) => g.traverse((o) => o.geometry?.dispose()));
+    [...(this.heroes || []).map((x) => x.root), this.around, this.hard].forEach((g) => g.traverse((o) => o.geometry?.dispose()));
     if (this.sea) { this.sea.geometry.dispose(); this.sea.material.map.dispose(); this.sea.material.dispose(); this.sea = null; }
     this.scene = null;
   }

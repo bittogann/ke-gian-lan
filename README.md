@@ -133,7 +133,8 @@ Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` 
 
 - **Chỉnh độ khó, vật phẩm, thời gian nổ, tốc độ:** mọi con số ở `src/game/boom-config.js`. `DROPS` là tỉ lệ gạch có đồ, `ITEMS` là tỉ lệ từng món, `TOP` là mức tối đa.
 - Máy chủ tính 20 nhịp mỗi giây và là nơi duy nhất quyết định bom nổ lúc nào, trúng ai. Máy người chơi chỉ cho nhân vật của mình đi trước bằng cùng hàm `move()`, nên sửa cách đi thì sửa ở `boom-luat.js`, đừng viết riêng ở giao diện.
-- **Thêm bản đồ:** khai báo tên và kiểu xếp tường trong `MAPS` (`boom-config.js`), rồi vẽ sàn, gạch, tường và cảnh chung quanh dưới cùng tên trong `src/ui/boom-map.js`. Cỡ bản đồ ở `SIZES`. Chạy `node tests/boom.mjs` để chắc là không có ô nào bị bịt kín.
+- **Số người:** tối đa 4 (`MAX_BOOM`, và `SEATS` trong `config.js`). Phòng đang đông hơn thì không đổi sang game này được. **Đội 2 đấu 2** (`settings.mode`) cần đủ 4 người, thiếu thì thêm bot. Lửa của đồng đội không gây hại, lửa của chính mình thì có. Hết giờ thì đội còn nhiều người hơn thắng, bằng nhau thì xét số lần hạ đối thủ.
+- **Thêm bản đồ:** khai báo trong `MAPS` (`boom-config.js`) tên, bom, sáu vật phẩm và chỗ đặt vật cứng (`put`, chỉ xếp góc trên bên trái, ba góc kia tự đối xứng), rồi vẽ dưới cùng tên trong `src/ui/boom-map.js`: sàn, bốn loại gạch, vật cứng, bom, vật phẩm và cảnh chung quanh. Mọi bản đồ cùng cỡ `WIDE` x `TALL`. Ít loại vật, chừa đường trống thì dễ nhìn hơn. Chạy `node tests/boom.mjs` để chắc là không có ô nào bị bịt kín.
 - Bàn đấu to hơn màn hình thì máy quay đi theo người chơi, không để ô nào bé hơn `CELL` điểm ảnh (`boom-canh.js`). Người bị loại thì xem toàn cảnh.
 - Khung cảnh 2.5D đóng gói thành tệp `boom-….js` riêng, chỉ ai chơi game này mới tải. Hình khối dựng bằng code, không có tệp ảnh.
 - Game này giữ máy chủ thức suốt trận. Gói miễn phí của Cloudflare có hạn mức mỗi ngày, dùng chung với các game khác.

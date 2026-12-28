@@ -5,7 +5,7 @@
  * Mỗi game phải có: kind, SCHEMA, DEFAULTS, blank(code), view(), secret(p), kill(p), timeout(), act(), setSettings(patch), reset().
  */
 import { hasBad, censor } from "./filter.js";
-import { BUSY_MS, COINS, EMOTES, EMOTE_GAP, ENTER_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, NAME_MAX, TALK_GAP, TOSSES, TOSS_GAP, TOSS_MAX, cleanName, faceIndex, norm, tellsWord, tossable, uid } from "./config.js";
+import { BUSY_MS, COINS, EMOTES, EMOTE_GAP, ENTER_GAP, GRACE_MS, HOST_GRACE_MS, MAX_PLAYERS, NAME_MAX, TALK_GAP, TOSSES, TOSS_GAP, TOSS_MAX, cleanName, faceIndex, norm, seatsOf, tellsWord, tossable, uid } from "./config.js";
 import { readWorn, wornText } from "./trang-tri.js";
 import { addBots, answered, counts, nextAt, plan, run, shiftBots } from "./bot.js";
 
@@ -127,7 +127,9 @@ class Table {
   /** Phòng công khai đang ở phòng chờ và còn chỗ. */
   waiting() { const g = this.g; return !!g.settings.open && g.phase === "LOBBY" && !g.busy && !this.full(); }
   /** Hết ghế cho người thật. Ở phòng chờ, bot luôn nhường ghế. */
-  full() { const g = this.g; return (g.phase === "LOBBY" ? this.people() : g.players).length >= MAX_PLAYERS; }
+  full() { const g = this.g; return (g.phase === "LOBBY" ? this.people() : g.players).length >= this.seats; }
+  /** Phòng chơi game này có mấy chỗ. */
+  get seats() { return seatsOf(this.kind); }
   seat({ name, avatar, photo, pid, worn }) {
     return {
       id: uid(6), name: this.freeName(name), avatar: faceIndex(avatar), photo: photo || "", worn: wornText(readWorn(worn)), host: false,
@@ -149,7 +151,7 @@ class Table {
   addPlayer(who) {
     const g = this.g;
     if (this.full()) return null;
-    if (g.players.length >= MAX_PLAYERS) { const out = g.players.findLast((p) => p.bot); g.players = g.players.filter((p) => p !== out); }
+    if (g.players.length >= this.seats) { const out = g.players.findLast((p) => p.bot); g.players = g.players.filter((p) => p !== out); }
     const p = this.seat(who);
     // Rời phòng rồi vào lại bằng đúng tên cũ thì lấy lại điểm.
     const old = g.past[norm(p.name)];
@@ -365,7 +367,12 @@ class Table {
     const idle = g.phase === "LOBBY" || g.phase === "END_GAME";
     const run = {
       SETTINGS: () => { if (idle) this.setSettings(data); },
-      GAME: () => { if (g.phase === "LOBBY" && !g.busy && typeof data === "string" && data !== this.kind) this.events.push({ t: "game", name: data }); },
+      GAME: () => {
+        if (g.phase !== "LOBBY" || g.busy || typeof data !== "string" || data === this.kind) return;
+        // Game kia ít chỗ hơn số người đang có thì thôi, không đuổi ai cả.
+        if (this.people().length > seatsOf(data)) { g.error = `Game đó chơi tối đa ${seatsOf(data)} người, phòng đang có ${this.people().length} người.`; this.commit(); return; }
+        this.events.push({ t: "game", name: data });
+      },
       LOBBY: () => { if (g.phase === "END_GAME") this.toLobby(); },
       RESET: () => { if (idle) this.resetScores(); },
       CROWN: () => { const to = this.find(data); if (to?.connected) this.crown(to); },
@@ -377,7 +384,7 @@ class Table {
         g.talk = g.talk.filter((c) => c.id !== who.id); // mời ra thì dọn luôn lời họ đã nhắn
       },
       /** Thêm chừng này bot. Bớt thì dùng KICK. */
-      BOTS: () => { if (idle && !g.busy && Number.isInteger(data)) { addBots(this, Math.min(MAX_PLAYERS, data)); this.fit(); this.commit(); } },
+      BOTS: () => { if (idle && !g.busy && Number.isInteger(data)) { addBots(this, Math.min(this.seats, data)); this.fit(); this.commit(); } },
       CLOSE: () => this.events.push({ t: "close", why: "Chủ phòng đã giải tán phòng." }),
       ...this.orders(idle),
     };

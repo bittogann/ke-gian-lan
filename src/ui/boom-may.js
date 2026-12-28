@@ -40,7 +40,7 @@ const Boom = {
       const a = d.all;
       const fresh = d.k !== this.k;
       this.k = d.k;
-      this.s = { w: a.w, h: a.h, map: a.m, grid: Array.from(a.g, Number), bombs: [], ids: a.ids, stats: a.c, alive: a.p.map((p) => !!(p[3] & 1)), items: Object.fromEntries(a.i), left: a.l, key: fresh ? d.k : `${d.k}|${now}` };
+      this.s = { w: a.w, h: a.h, map: a.m, teams: a.tm || null, grid: Array.from(a.g, Number), bombs: [], ids: a.ids, stats: a.c, alive: a.p.map((p) => !!(p[3] & 1)), items: Object.fromEntries(a.i), left: a.l, key: fresh ? d.k : `${d.k}|${now}` };
       Object.assign(this, { snaps: [], ghosts: [], off: null, late: 0, fx: [], passed: {} });
       this.sit();
       this.snap(a, now);
