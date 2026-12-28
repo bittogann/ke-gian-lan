@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { openGame } from "../src/game/games.js";
 import { QUESTS, STREAK, questsOf, streakAt } from "../src/game/nhiem-vu.js";
-import { DECOR, readWorn, wearText } from "../src/game/trang-tri.js";
+import { BOOM_SLOTS, DECOR, readWorn, wearText } from "../src/game/trang-tri.js";
 import { award, dayOf } from "../src/online/data.js";
 import { dailyRoutes } from "../src/online/nhiem-vu.js";
 import { Bot, PAIR, api, nap, open, play, table } from "./phong.mjs";
@@ -65,6 +65,9 @@ const real = Date.now;
   const { rows } = e.events.find((x) => x.t === "result"); ok(rows[0][4].role === "wolf" && rows[0][4].won === true && rows[1][4].won === false, "hết ván mới báo vai để tính nhiệm vụ");
   e.g.began = Date.now(); e.events.length = 0; e.finish("wolf", "outnumber"); ok(e.events.find((x) => x.t === "result").rows.every((x) => x[4] === null), "ván quá ngắn không tính nhiệm vụ");
   ok(wearText("non-la.kinh-ram", "vuong-mien", true) === "vuong-mien.kinh-ram" && wearText("non-la", "non-la", false) === "" && !readWorn("__proto__.constructor").mu, "mỗi chỗ chỉ đeo một món");
+  const drawn = ["boom-nguoi", "boom-bom"].flatMap((f) => [...readFileSync(`src/ui/${f}.js`, "utf8").matchAll(/^ {2}"((?:nv|ao|bom)-[a-z-]+)":/gm)].map((m) => m[1])).sort().join();
+  ok(drawn === Object.keys(DECOR).filter((k) => Object.hasOwn(BOOM_SLOTS, DECOR[k].slot)).sort().join(), "món nào của Đặt Boom cũng có hình 3D, không thừa không thiếu");
+  ok(wearText("non-la.nv-meo.bom-heo", "nv-ho", true) === "non-la.nv-ho.bom-heo" && Object.values(DECOR).every((d) => d.price > 0), "đổi nhân vật không làm mất mũ và bom");
 }
 
 const X = Date.now().toString(36).slice(-6);

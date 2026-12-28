@@ -953,7 +953,8 @@ const RoleTag = ({ role }) => <span className={`inline-block rounded-lg px-2 py-
 const BotTag = ({ className = "" }) => <span className={`inline-block rounded-md bg-[#8FC1F5] text-[#0B0B0F] px-1 text-[10px] leading-[15px] font-extrabold ${className}`}>BOT</span>;
 
 /** Lưới người chơi dùng chung cho phòng chờ, thảo luận và bỏ phiếu. */
-function Grid({ players, me, tag, onKick, compact }) {
+/** pic: vẽ người chơi theo kiểu riêng của game, không có thì dùng gương mặt. */
+function Grid({ players, me, tag, onKick, compact, pic }) {
   const [who, setWho] = useState(null);
   const picked = players.find((p) => p.id === who);
   const many = compact || players.length > 9;
@@ -965,7 +966,7 @@ function Grid({ players, me, tag, onKick, compact }) {
         return (
           <div key={p.id} data-who={p.id} className="relative rounded-2xl border-[3px] px-1 pt-1 pb-1.5 text-center bg-slate-900/75 border-white/10">
             {p.id !== me && <button type="button" aria-label={`Xem ${p.name}`} onClick={() => { Sound.tap(); setWho(p.id); }} className="absolute inset-0 z-10 rounded-2xl" />}
-            <Face i={p.avatar} dead={out} className={`mx-auto ${compact ? "w-11 h-11" : many ? "w-14 h-14" : "w-16 h-16"} ${out || !p.connected ? "grayscale opacity-60" : ""}`} />
+            {pic ? pic(p) : <Face i={p.avatar} dead={out} className={`mx-auto ${compact ? "w-11 h-11" : many ? "w-14 h-14" : "w-16 h-16"} ${out || !p.connected ? "grayscale opacity-60" : ""}`} />}
             <div className="font-bold text-[13px] leading-tight truncate">{p.name}</div>
             <div className="text-[12px] leading-tight h-4 truncate text-slate-300">{!p.connected ? "Mất mạng" : tag?.(p) || (p.id === me ? "Bạn" : "")}</div>
             {p.bot && <BotTag className="absolute top-1 left-1" />}

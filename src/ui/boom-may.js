@@ -215,10 +215,10 @@ const Boom = {
     }
     const from = new Map(a.b.map((x) => [x[0], x]));
     const still = new Set(s.bombs.map((x) => x.n));
-    const bombs = b.b.filter((x) => still.has(x[0])).map((x) => { const o = from.get(x[0]) || x; return { x: mid(o[1] / 1000, x[1] / 1000), y: mid(o[2] / 1000, x[2] / 1000), fuse: x[4] / FUSE }; });
+    const bombs = b.b.filter((x) => still.has(x[0])).map((x) => { const o = from.get(x[0]) || x; return { x: mid(o[1] / 1000, x[1] / 1000), y: mid(o[2] / 1000, x[2] / 1000), fuse: x[4] / FUSE, seat: x[3] }; });
     // Quả vừa đặt thì hiện luôn, không đợi tới lượt khung hình trễ.
-    s.bombs.forEach((x) => { if (!b.b.some((y) => y[0] === x.n)) bombs.push({ x: x.x, y: x.y, fuse: x.fuse / FUSE }); });
-    this.ghosts.forEach((g) => bombs.push({ x: g.x, y: g.y, fuse: 1 }));
+    s.bombs.forEach((x) => { if (!b.b.some((y) => y[0] === x.n)) bombs.push({ x: x.x, y: x.y, fuse: x.fuse / FUSE, seat: s.ids.indexOf(x.o) }); });
+    this.ghosts.forEach((g) => bombs.push({ x: g.x, y: g.y, fuse: 1, seat: this.seat }));
     const beat = snaps[snaps.length - 1].t + Math.min(6, (now - this.seen) / TICK); // nhịp hiện tại của máy chủ, ước chừng
     return { ps, bombs, beat, left: s.left - (this.on ? Math.min(6, (now - this.seen) / TICK) : 0), sp: s.sp, aim: this.on && this.outside && this.out && !this.cool ? aim(s, this.out.u, this.out.far) : -1,
       fly: s.fly.map((x) => ({ ...x, k: Math.min(1, (now - x.at) / (GHOST.fly * TICK)), from: perch(s, x.u) })), items: Object.entries(s.items).map(([c, kind]) => [Number(c), kind]) };

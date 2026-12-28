@@ -1,14 +1,16 @@
 /*
- * Cửa hàng: đồ trang trí (mua một lần, dùng mãi) và đồ ném (mua theo gói), cùng lớp phủ hiệu ứng khi có người vào phòng.
+ * Cửa hàng: đồ trang trí, nhân vật, áo và bom của Đặt Boom (mua một lần, dùng mãi) và đồ ném (mua theo gói), cùng lớp phủ hiệu ứng khi có người vào phòng.
  * Giá đồ trang trí ở ../game/trang-tri.js, giá đồ ném ở ../game/config.js, mua bán thật ở ../online/shop.js.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { COINS, GIFT, START_COINS, TOSSES } from "../game/config.js";
-import { DECOR, SLOTS, readWorn, wearText } from "../game/trang-tri.js";
-import { Accounts, Alert, Btn, Cloud, Coin, Face, Segment, Sheet, Sound, readProfile } from "./chung.jsx";
+import { SHIRTS } from "../game/boom-config.js";
+import { BOOM_SLOTS, DECOR, FACE_SLOTS, readWorn, wearText } from "../game/trang-tri.js";
+import { AVATARS, Accounts, Alert, Btn, Cloud, Coin, Face, Segment, Sheet, Sound, readProfile } from "./chung.jsx";
 import { EnterScene } from "./trang-tri.jsx";
 import { TossIcon } from "./cam-xuc.jsx";
+import { BombPic, Doll } from "./boom-anh.jsx";
 
 /** Thử đồ trước khi mua: hình của mình ở trên, một nút chính, bên dưới là các món. */
 function DecorShop({ user, purse, busy, send, onAccount }) {
@@ -34,7 +36,7 @@ function DecorShop({ user, purse, busy, send, onAccount }) {
               : <Btn disabled={!!busy || !purse || purse.coins < it.price} onClick={() => send("/shop/buy", { k })}>{busy ? <Loader2 className="animate-spin" /> : purse && purse.coins < it.price ? <>Còn thiếu {it.price - purse.coins} xu</> : <>Mua {it.name}<Coin size={22} />{it.price}</>}</Btn>}
       </div>
     </div>
-    <div className="mt-4"><Segment label="Loại đồ" value={slot} options={Object.entries(SLOTS)} onChange={(s) => { setSlot(s); setK(""); }} /></div>
+    <div className="mt-4"><Segment label="Loại đồ" value={slot} options={Object.entries(FACE_SLOTS)} onChange={(s) => { setSlot(s); setK(""); }} /></div>
     <div className="mt-3 grid grid-cols-3 gap-2" data-testid="decor">
       {list.map(([key, d]) => (
         <button key={key} type="button" data-decor={key} aria-pressed={k === key} onClick={() => { setK(key); setTurn(turn + 1); if (slot === "vao") Sound.enter(key); else Sound.tap(); }} className={`relative rounded-2xl border-[3px] px-1 pt-2 pb-1.5 text-center active:scale-95 transition-transform ${k === key ? "border-[#F59E0B] bg-slate-800" : "border-transparent bg-slate-800/60"}`}>
@@ -45,6 +47,54 @@ function DecorShop({ user, purse, busy, send, onAccount }) {
       ))}
     </div>
     <p className="mt-3 text-[13px] text-slate-400">Mua một lần, dùng mãi. Người khác thấy đồ của bạn trong phòng và ở bảng xếp hạng.{mine.photo && slot === "kinh" ? " Với ảnh riêng, kính nằm ở giữa ảnh nên có thể lệch mắt." : ""}</p>
+  </>);
+}
+
+/** Tủ đồ Đặt Boom. k: khóa một món trong DECOR, hoặc "-3" là gương mặt miễn phí số 3, hoặc "-" là áo màu đội, bom của bản đồ. */
+const BASIC = { ao: ["Áo màu đội", "Màu áo đổi theo đội của bạn"], bom: ["Bom của bản đồ", "Mỗi bản đồ một kiểu bom"] };
+const COLOR = SHIRTS[0];
+function BoomShop({ user, purse, busy, send, onAccount, onFace }) {
+  const mine = readProfile();
+  const [slot, setSlot] = useState("nv");
+  const [k, setK] = useState("");
+  const [, redraw] = useState(0);
+  const worn = purse?.worn || "";
+  const on = readWorn(worn);
+  const has = (x) => (purse?.items[x] || 0) > 0;
+  const it = DECOR[k];
+  const free = k.startsWith("-");
+  const bare = on[slot] ? wearText(worn, on[slot], false) : worn; // không mặc món nào ở chỗ này
+  const face = free && slot === "nv" ? Number(k.slice(1)) : mine.avatar;
+  const look = it ? wearText(worn, k, true) : free ? bare : worn;
+  const using = (x) => (DECOR[x] ? on[slot] === x : !on[slot] && (slot !== "nv" || Number(x.slice(1)) === mine.avatar));
+  const pick = (x) => { setK(x); Sound.tap(); };
+  const useFree = () => { if (slot === "nv" && face !== mine.avatar) { onFace(face); Sound.open(); redraw((n) => n + 1); } if (on[slot]) send("/shop/wear", { k: on[slot], on: false }); };
+  const shown = slot === "bom" ? it?.slot === "bom" ? k : free ? "" : on.bom : null;
+  const tile = (x, pic, name, note) => (
+    <button key={x} type="button" data-decor={x} aria-pressed={k === x} onClick={() => pick(x)} className={`relative rounded-2xl border-[3px] px-1 pt-1 pb-1.5 text-center active:scale-95 transition-transform ${k === x ? "border-[#F59E0B] bg-slate-800" : "border-transparent bg-slate-800/60"}`}>
+      {pic}<b className="block text-[13px] leading-tight mt-0.5">{name}</b>
+      <span className="h-5 text-[13px] font-bold inline-flex items-center gap-1 text-slate-200">{using(x) ? <span className="text-[#34D399] inline-flex items-center gap-1"><Check size={14} />Đang dùng</span> : note}</span>
+    </button>
+  );
+  const size = "w-[92px] h-[92px] mx-auto";
+  return (<>
+    <div className="mt-3 flex flex-col items-center" data-testid="try">
+      <div className="w-[190px] h-[170px] grid place-items-center">{slot === "bom" ? shown ? <BombPic k={shown} className="w-[150px] h-[150px]" /> : <p className="text-center text-slate-300">Bom đổi theo bản đồ</p> : <Doll i={face} worn={look} color={COLOR} className="w-[170px] h-[170px]" />}</div>
+      <div className="mt-2 w-full h-[52px] grid">
+        {free ? <Btn kind={using(k) ? "ghost" : "green"} disabled={!!busy || using(k)} onClick={useFree}>{busy ? <Loader2 className="animate-spin" /> : using(k) ? "Đang dùng" : slot === "nv" ? "Dùng nhân vật này" : `Dùng ${BASIC[slot][0].toLowerCase()}`}</Btn>
+          : !k ? <p className="self-center text-center text-slate-300">Chạm vào một món để thử</p>
+            : !user ? <Btn onClick={onAccount}>{Accounts.any() ? "Đăng nhập để mua" : "Tạo tài khoản để mua"}</Btn>
+              : has(k) ? <Btn kind={using(k) ? "ghost" : "green"} disabled={!!busy} onClick={() => send("/shop/wear", { k, on: !using(k) })}>{busy ? <Loader2 className="animate-spin" /> : using(k) ? "Tháo ra" : `Dùng ${it.name}`}</Btn>
+                : <Btn disabled={!!busy || !purse || purse.coins < it.price} onClick={() => send("/shop/buy", { k })}>{busy ? <Loader2 className="animate-spin" /> : purse && purse.coins < it.price ? <>Còn thiếu {it.price - purse.coins} xu</> : <>Mua {it.name}<Coin size={22} />{it.price}</>}</Btn>}
+      </div>
+    </div>
+    <div className="mt-4"><Segment label="Loại đồ" value={slot} options={Object.entries(BOOM_SLOTS)} onChange={(s) => { setSlot(s); setK(""); }} /></div>
+    <div className="mt-3 grid grid-cols-3 gap-2" data-testid="decor">
+      {BASIC[slot] && tile("-", slot === "ao" ? <Doll i={mine.avatar} worn="" color={COLOR} body className={size} /> : <span className={`${size} grid place-items-center text-[13px] text-slate-300`}>{BASIC.bom[1]}</span>, BASIC[slot][0], "Miễn phí")}
+      {Object.entries(DECOR).filter(([, d]) => d.slot === slot).map(([x, d]) => tile(x, slot === "bom" ? <BombPic k={x} className={size} /> : <Doll i={mine.avatar} worn={x} color={COLOR} body={slot === "ao"} className={size} />, d.name, has(x) ? "Đã mua" : <><Coin size={16} />{d.price}</>))}
+    </div>
+    {slot === "nv" && <><h3 className="font-bold mt-4 mb-2">Nhân vật miễn phí</h3><div className="grid grid-cols-3 gap-2" data-testid="free">{AVATARS.map((_, i) => tile(`-${i}`, <Doll i={i} worn="" color={COLOR} className={size} />, `Nhân vật ${i + 1}`, "Miễn phí"))}</div></>}
+    <p className="mt-3 text-[13px] text-slate-400">Mua một lần, dùng mãi. Đồ này chỉ hiện trong Đặt Boom và chỉ khác vẻ ngoài, không làm ai mạnh hơn. Khăn quàng và vòng dưới chân luôn mang màu đội.</p>
   </>);
 }
 
@@ -65,8 +115,8 @@ function TossShop({ user, purse, busy, got, send }) {
   </>);
 }
 
-/** purse: { coins, items, worn } từ máy chủ; khách thì null. start: "deo" (trang trí) hoặc "nem". */
-function Shop({ start, user, purse, setPurse, onAccount, onDaily, onClose }) {
+/** purse: { coins, items, worn } từ máy chủ; khách thì null. start: "deo" (trang trí), "boom" (đồ của Đặt Boom) hoặc "nem". onFace: đổi nhân vật miễn phí. */
+function Shop({ start, onFace, user, purse, setPurse, onAccount, onDaily, onClose }) {
   const [tab, setTab] = useState(start);
   const [busy, setBusy] = useState("");
   const [fail, setFail] = useState("");
@@ -79,7 +129,7 @@ function Shop({ start, user, purse, setPurse, onAccount, onDaily, onClose }) {
   };
   return (
     <Sheet title="Cửa hàng" onClose={onClose}>
-      <Segment label="Gian hàng" value={tab} options={[["deo", "Trang trí"], ["nem", "Đồ ném"]]} onChange={setTab} />
+      <Segment label="Gian hàng" value={tab} options={[["deo", "Trang trí"], ["boom", "Đặt Boom"], ["nem", "Đồ ném"]]} onChange={setTab} />
       {user ? (
         <div className="mt-3 flex items-center gap-2">
           <Coin size={34} /><b className="comic text-[28px] flex-1" data-testid="coins">{purse ? `${purse.coins} xu` : "…"}</b>
@@ -92,7 +142,7 @@ function Shop({ start, user, purse, setPurse, onAccount, onDaily, onClose }) {
         </div>
       )}
       {fail && <div className="mt-3"><Alert onClose={() => setFail("")}>{fail}</Alert></div>}
-      {tab === "deo" ? <DecorShop {...{ user, purse, busy, send, onAccount }} /> : <TossShop {...{ user, purse, busy, got, send }} />}
+      {tab === "deo" ? <DecorShop {...{ user, purse, busy, send, onAccount }} /> : tab === "boom" ? <BoomShop {...{ user, purse, busy, send, onAccount, onFace }} /> : <TossShop {...{ user, purse, busy, got, send }} />}
       <p className="mt-2 text-[13px] text-slate-400">Chơi trọn một ván được {COINS.play} xu, thắng thêm {COINS.win}, mỗi ngày tối đa {COINS.day}. Ván phải có từ 2 tài khoản, dài ít nhất một phút rưỡi và bạn ở lại tới cuối.</p>
     </Sheet>
   );

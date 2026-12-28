@@ -21,11 +21,12 @@ Bốn game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 | Gián Điệp | `src/game/engine.js`, `config.js`, `ai.js` | `src/ui/KeGianLan.jsx` |
 | Ma Sói | `src/game/wolf.js`, `wolf-config.js` | `src/ui/MaSoi.jsx`, hình các vai ở `src/ui/vai.jsx` |
 | Họa Sĩ Tay Mơ | `src/game/draw.js`, `draw-config.js` | `src/ui/HoaSi.jsx`, bảng vẽ ở `src/ui/bang-ve.js` |
-| Đặt Boom | `src/game/boom.js`, bàn đấu `boom-luat.js`, bot `boom-bot.js`, số liệu `boom-config.js` | `src/ui/DatBoom.jsx`, cảnh 2.5D `src/ui/boom-canh.js`, các bản đồ `src/ui/boom-map.js`, khối dựng hình `src/ui/boom-hinh.js`, đường mạng nhanh `src/ui/boom-may.js` |
+| Đặt Boom | `src/game/boom.js`, bàn đấu `boom-luat.js`, bot `boom-bot.js`, số liệu `boom-config.js` | `src/ui/DatBoom.jsx`, cảnh 2.5D `src/ui/boom-canh.js`, các bản đồ `src/ui/boom-map.js`, nhân vật và áo `src/ui/boom-nguoi.js`, bom mua bằng xu `src/ui/boom-bom.js`, ảnh cho cửa hàng `src/ui/boom-anh.jsx`, khối dựng hình `src/ui/boom-hinh.js`, đường mạng nhanh `src/ui/boom-may.js` |
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
 - **Thêm đồ trang trí** (mũ, kính, khung, hiệu ứng vào phòng) hoặc đổi giá: sửa `DECOR` (`src/game/trang-tri.js`), vẽ hình cùng tên trong `src/ui/trang-tri.jsx`. Món đã bán ra thì đừng đổi tên hay bỏ.
+- **Thêm nhân vật, áo, bom của Đặt Boom** hoặc đổi giá: cũng ở `DECOR` (`nv-…`, `ao-…`, `bom-…`), hình 3D cùng tên trong `src/ui/boom-nguoi.js` và `src/ui/boom-bom.js`. Ảnh trong cửa hàng chụp thẳng từ hình 3D trên máy người chơi, không có tệp ảnh.
 - **Thêm nhiệm vụ ngày**, đổi xu điểm danh: `QUESTS`, `POOLS` và `STREAK` trong `src/game/nhiem-vu.js`. Tiến độ chỉ cộng khi hết ván, đừng hiện giữa ván vì sẽ lộ vai.
 - **Đổi tên game vẽ, màu, cỡ bút, điểm, thời gian:** tên ở `GAMES` (`KeGianLan.jsx`), còn lại ở đầu `draw-config.js`. Đừng đổi thứ tự màu, vì nét vẽ gửi đi bằng số thứ tự.
 - **Thêm game nữa:** viết một lớp kế thừa `Table`, viết cách chơi của bot (`BRAINS` trong `bot.js`, không có thì game đó tự ẩn nút bot), ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
@@ -134,6 +135,7 @@ Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` 
 - **Chỉnh độ khó, vật phẩm, thời gian nổ, tốc độ:** mọi con số ở `src/game/boom-config.js`. `DROPS` là tỉ lệ gạch có đồ, `ITEMS` là tỉ lệ từng món, `TOP` là mức tối đa.
 - Máy chủ tính 20 nhịp mỗi giây và là nơi duy nhất quyết định bom nổ lúc nào, trúng ai. Máy người chơi chỉ cho nhân vật của mình đi trước bằng cùng hàm `move()`, nên sửa cách đi thì sửa ở `boom-luat.js`, đừng viết riêng ở giao diện.
 - **Số người:** tối đa 4 (`MAX_BOOM`, và `SEATS` trong `config.js`). Phòng đang đông hơn thì không đổi sang game này được. **Đội 2 đấu 2** (`settings.mode`) cần đủ 4 người, thiếu thì thêm bot. Lửa của đồng đội không gây hại, lửa của chính mình thì có. Hết giờ thì đội còn nhiều người hơn thắng, bằng nhau thì xét số lần hạ đối thủ.
+- **Vẻ ngoài:** nhân vật, áo và bom mua bằng xu chỉ khác hình, không đổi chỉ số. Màu đội luôn nằm ở khăn quàng và vòng dưới chân. Quả bom nào cũng phải tròn, to như nhau và có ngòi đúng chỗ để không ai nhầm.
 - **Bong bóng:** dính lửa thì bị nhốt `TRAP` giây. Đồng đội chạm vào thì cứu, đối thủ chạm vào thì loại. Đấu lẻ mỗi hiệp tự thoát được một lần. Phần này ở cuối `step()` trong `boom-luat.js`.
 - **Giờ tử thần:** `DEATH` giây cuối tường lửa khép vào, giờ từng vòng ở `BURN`. Luôn chừa lại khoảng giữa bàn đi thông nhau.
 - **Người bị loại** ném bom từ ngoài vào, số liệu ở `GHOST`. Bom này chỉ nhốt tạm, không tự loại được ai và không tính điểm hạ.

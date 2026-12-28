@@ -27,7 +27,8 @@ import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
 import { FAST } from "../game/draw-config.js";
 import { DrawGame, DrawRules, DrawScene, DrawSetup } from "./HoaSi.jsx";
 import { Ink } from "./bang-ve.js";
-import { BoomGame, BoomRules, BoomScene, BoomSetup, loadBoom } from "./DatBoom.jsx";
+import { BoomGame, BoomRules, BoomScene, BoomSetup } from "./DatBoom.jsx";
+import { loadBoom } from "./boom-anh.jsx";
 import { Boom } from "./boom-may.js";
 import { WolfScene } from "./vai.jsx";
 import { Voice } from "./giong.js";
@@ -599,7 +600,7 @@ function LobbyChat({ view, me, ctl }) {
   </>);
 }
 
-function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFriends, onLeave }) {
+function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFriends, onStyle, onLeave }) {
   const [copied, setCopied] = useState("");
   const n = view.players.length;
   const live = view.players.filter((p) => p.connected).length;
@@ -654,7 +655,8 @@ function Lobby({ view, me, isHost, ctl, hint, setHint, apiKey, setApiKey, onFrie
         </div>
         {kit.Mode && isHost && <kit.Mode s={s} set={ctl.settings} />}
         {kit.Teams && <kit.Teams view={view} me={me} isHost={isHost} act={ctl.act} />}
-        <Grid compact players={view.players} me={me} onKick={isHost ? ctl.kick : null} tag={(p) => (p.score ? `${p.score} điểm` : "")} />
+        {kit.Style && onStyle && <kit.Style mine={view.players.find((p) => p.id === me)} onOpen={() => { Sound.tap(); onStyle(); }} />}
+        <Grid compact pic={kit.pic && ((p) => kit.pic(view, p))} players={view.players} me={me} onKick={isHost ? ctl.kick : null} tag={(p) => (p.score ? `${p.score} điểm` : "")} />
         {practice && <p className="shrink-0 -my-1 text-center text-[14px] text-slate-300" data-testid="practice">Ván có bot cần từ 3 người thật mới tính xếp hạng và xu.</p>}
         {view.games > 0 && (
           <button type="button" onClick={() => { setSure(false); setRanks(true); }} className={`${GLASS} shrink-0 px-4 min-h-[52px] py-2 flex items-center gap-3 text-left`}>
@@ -1459,7 +1461,7 @@ export default function KeGianLan() {
     return p;
   });
   const [gift, setGift] = useState(0); // xu quản trị vừa tặng, chờ lúc rảnh màn hình thì báo
-  const [shop, setShop] = useState(""); // gian hàng đang mở: "deo" | "nem"
+  const [shop, setShop] = useState(""); // gian hàng đang mở: "deo" | "boom" | "nem"
   const [daily, setDaily] = useState(false);
   const owner = CLOUD && acct === "user" ? Accounts.who() : "";
   useEffect(() => {
@@ -1781,7 +1783,7 @@ export default function KeGianLan() {
   else if (["create", "join", "quick"].includes(screen) && !acct) body = <AccountGate onBack={() => setScreen(screen === "create" ? "pick" : "home")} onCreate={() => setEditing("register")} onLogin={() => setEditing("login")} onGuest={() => { local.set("acct", "guest"); setAcct("guest"); }} />;
   else if (["create", "join"].includes(screen)) body = <OnlineSetup game={game} mode={acct} onAccount={openAccount} key={screen} create={screen !== "join"} solo={solo} code0={picked || linkCode} onBack={() => { if (joining) closeRoom(); setError(""); setScreen(screen === "join" && picked ? "find" : screen === "create" ? "pick" : "home"); setPicked(""); }} onCreate={createRoom} onJoin={joinRoom} error={error} clearError={() => setError("")} joining={joining} />;
   else if (!view) body = null;
-  else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} onFriends={() => online(() => setPals(true))} />;
+  else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} onFriends={() => online(() => setPals(true))} onStyle={CLOUD ? () => setShop("boom") : null} />;
   else if (view.game === "wolf") body = <WolfGame {...common} secret={secret} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (view.game === "boom") body = <BoomGame {...common} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (view.game === "draw") body = <DrawGame {...common} secret={secret} own={view.needKey ? <OwnKey value={apiKey} onChange={setApiKey} /> : null} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
@@ -1819,7 +1821,7 @@ export default function KeGianLan() {
       {screen === "room" && view?.phase === "LOBBY" && <EnterLayer key={view.rid} view={view} me={me} />}
       {invite && <InviteBar x={invite} game={gameName({ game: invite.game })} leaving={screen === "room"} onTake={() => takeInvite(invite)} onSkip={() => friends.done(invite.id)} />}
       {pals && <FriendsSheet friends={friends} user={acct === "user" ? Accounts.who() : ""} room={screen === "room" && phase === "LOBBY" ? view : null} onAccount={() => { setPals(false); openAccount(); }} onClose={() => setPals(false)} />}
-      {shop && <Shop start={shop} user={owner} purse={purse} setPurse={(p) => { if (p.gift) setGift(p.gift); setPurse(p); }} onDaily={screen === "home" ? () => { setShop(""); setDaily(true); } : null} onAccount={() => { setShop(""); openAccount(); }} onClose={() => setShop("")} />}
+      {shop && <Shop start={shop} onFace={(i) => { if (accountMode() === "user") { own.set("avatar", i); Cloud.push().catch(() => {}); } else local.set("gavatar", i); saveProfile(readProfile()); }} user={owner} purse={purse} setPurse={(p) => { if (p.gift) setGift(p.gift); setPurse(p); }} onDaily={screen === "home" ? () => { setShop(""); setDaily(true); } : null} onAccount={() => { setShop(""); openAccount(); }} onClose={() => setShop("")} />}
       {daily && <DailySheet user={owner} onCoins={(coins, checked) => setPurse((p) => p && { ...p, coins, checkin: !checked })} onAccount={() => { setDaily(false); openAccount(); }} onClose={() => setDaily(false)} />}
       {hall && <Hall onAccount={() => { setHall(false); openAccount(); }} onClose={() => setHall(false)} />}
       {view?.busy && (

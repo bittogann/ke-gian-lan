@@ -4,11 +4,12 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeftRight, Bomb, ChevronsUp, Flame, Footprints, LifeBuoy, Loader2, Shield, Skull, Sparkles, Star, Zap } from "lucide-react";
+import { ArrowLeftRight, Bomb, ChevronRight, ChevronsUp, Flame, Footprints, LifeBuoy, Loader2, Shield, Skull, Sparkles, Star, Zap } from "lucide-react";
 import { BOOM_TITLES, DEATH, DROPS, ITEMS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, ROUND_SECONDS, SHIRTS, TEAMS, TICK, TOP, WARN } from "../game/boom-config.js";
-import { AVATARS, Alert, BotTag, Btn, Bust, Face, GLASS, Gear, PersonSheet, Ranking, Screen, Segment, Sound, Stepper, TierUp, TitleList, TopBar, buzz, faceIndex, useCountdown } from "./chung.jsx";
+import { AVATARS, Alert, BotTag, Btn, Bust, GLASS, Gear, PersonSheet, Ranking, Screen, Segment, Sound, Stepper, TierUp, TitleList, TopBar, buzz, useCountdown } from "./chung.jsx";
 import { Confetti } from "./chuyen-dong.jsx";
 import { Boom } from "./boom-may.js";
+import { Doll, Mug, dressed, loadBoom } from "./boom-anh.jsx";
 
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 const ranked = (view) => view.players.filter((p) => p.inGame).sort((a, b) => b.pts - a.pts);
@@ -16,20 +17,8 @@ const ranked = (view) => view.players.filter((p) => p.inGame).sort((a, b) => b.p
 const tint = (i) => (Boom.s?.teams ? TEAMS[Boom.s.teams[i]]?.color : SHIRTS[i]) || "#64748b";
 const shirt = (id) => tint(Boom.s ? Boom.s.ids.indexOf(id) : -1);
 const duo = (view) => view.settings.mode === "doi";
-
-let loading = null;
-/** Tải khung cảnh 2.5D. Gọi sớm ở phòng chờ để vào trận khỏi đợi. */
-export function loadBoom() {
-  if (window.KGL_BOOM) return Promise.resolve(window.KGL_BOOM);
-  loading = loading || new Promise((ok, no) => {
-    const s = document.createElement("script");
-    s.src = window.KGL_BOOM_SRC || "boom.js";
-    s.onload = () => (window.KGL_BOOM ? ok(window.KGL_BOOM) : no(new Error("boom")));
-    s.onerror = () => no(new Error("boom"));
-    document.head.append(s);
-  }).catch((e) => { loading = null; throw e; });
-  return loading;
-}
+/** Như trên nhưng dùng được cả khi không ở trong trận. */
+const hue = (view, p) => (duo(view) ? TEAMS[p.team]?.color : SHIRTS[Boom.s ? Boom.s.ids.indexOf(p.id) : 0]) || SHIRTS[0];
 
 /** Trận đấu luôn nằm ngang. Điện thoại đang đứng (thường vì khóa xoay) thì cả khung game tự nằm ngang, người chơi chỉ việc cầm ngang máy. */
 const upright = () => window.innerHeight > window.innerWidth && window.matchMedia("(pointer:coarse)").matches;
@@ -73,7 +62,7 @@ function Fighters({ view, me }) {
   const stars = (n) => n > 0 && <span className="shrink-0 flex items-center text-[12px] font-black text-[#F59E0B]" aria-label={`Thắng ${n} hiệp`}>{n}<Star size={11} fill="currentColor" /></span>;
   const row = (p) => (
     <li key={p.id} data-who={p.id} data-out={out(p)} className={`flex items-center gap-1 rounded-lg bg-[#0B0F1A]/80 pr-1.5 border-l-[5px] ${out(p) ? "opacity-55" : ""}`} style={{ borderColor: shirt(p.id) }}>
-      <Face i={p.avatar} dead={out(p)} className={`${duo(view) ? "w-[26px] h-[26px]" : "w-8 h-8"} shrink-0`} />
+      <Mug i={p.avatar} color={shirt(p.id)} dead={out(p)} className={`${duo(view) ? "w-[26px] h-[26px]" : "w-8 h-8"} shrink-0`} />
       <b className="flex-1 min-w-0 truncate text-[13px]">{p.id === me ? "Bạn" : p.name}</b>
       {Boom.s?.traps[Boom.s.ids.indexOf(p.id)] && <LifeBuoy size={16} color="#7DD3FC" strokeWidth={3} className="shrink-0" aria-label="Đang bị nhốt" />}
       {!duo(view) && stars(p.rounds)}
@@ -210,13 +199,13 @@ function RoundResult({ view, me }) {
     <div className="late absolute inset-0 z-20 bg-[#090D16]/65 grid place-items-center p-3" data-testid="round-result">
       <div className="sticker rounded-3xl bg-[#0F172A] w-full max-w-[420px] max-h-full overflow-y-auto noscroll p-4">
         <div className="flex items-center gap-3">
-          {crew ? <div className="flex shrink-0">{view.players.filter((p) => p.inGame && p.team === team).map((p) => <Face key={p.id} i={p.avatar} className="w-14 h-14 -mr-3" />)}</div> : win ? <Face i={win.avatar} className="w-16 h-16 shrink-0" /> : <Skull size={46} className="shrink-0 text-slate-300" />}
+          {crew ? <div className="flex shrink-0">{view.players.filter((p) => p.inGame && p.team === team).map((p) => <Mug key={p.id} i={p.avatar} color={hue(view, p)} className="w-14 h-14 -mr-3" />)}</div> : win ? <Mug i={win.avatar} color={hue(view, win)} className="w-16 h-16 shrink-0" /> : <Skull size={46} className="shrink-0 text-slate-300" />}
           <div className={`min-w-0 flex-1 ${crew ? "pl-3" : ""}`}><h2 className="comic text-[28px] leading-tight truncate text-[#F59E0B]">{crew ? `${crew.name} thắng hiệp ${view.round}!` : win ? `${by === me ? "Bạn" : win.name} thắng hiệp ${view.round}!` : `Hiệp ${view.round} hòa`}</h2><p className="text-[14px] font-semibold text-slate-200">{crew ? teamSays[why] : why === "time" ? `${WHY.time} ${win ? "Hạ nhiều người nhất." : "Hai bên bằng nhau."}` : WHY[why]}</p></div>
         </div>
         <ol className="mt-3 grid gap-1">
           {rows.map((r) => ({ ...r, p: find(r.id) })).filter((r) => r.p).sort((a, b) => b.p.pts - a.p.pts).map(({ p, kills }) => (
             <li key={p.id} data-who={p.id} className={`flex items-center gap-1.5 rounded-xl bg-slate-800 px-1.5 py-0.5 border-2 ${p.id === me ? "border-[#F59E0B]" : "border-transparent"}`}>{duo(view) && <span className="w-2.5 h-7 rounded-full shrink-0" style={{ background: TEAMS[p.team]?.color }} aria-label={TEAMS[p.team]?.name} />}
-              <Face i={p.avatar} className="w-7 h-7 shrink-0" /><b className="flex-1 min-w-0 truncate text-[14px]">{p.id === me ? "Bạn" : p.name}</b>
+              <Mug i={p.avatar} color={hue(view, p)} className="w-7 h-7 shrink-0" /><b className="flex-1 min-w-0 truncate text-[14px]">{p.id === me ? "Bạn" : p.name}</b>
               <span className="text-[13px] text-slate-300 whitespace-nowrap">hạ {kills}</span><b className="flex items-center text-[14px] text-[#F59E0B] tabular-nums" aria-label={`Thắng ${p.rounds} hiệp`}>{p.rounds}<Star size={13} fill="currentColor" /></b>
             </li>
           ))}
@@ -334,7 +323,7 @@ function Arena({ view, me, onRetry }) {
       if (s.key !== key) {
         key = s.key;
         const list = now.current.players;
-        g.load({ w: s.w, h: s.h, map: s.map, grid: s.grid }, s.ids.map((id, i) => { const a = list.find((x) => x.id === id)?.avatar ?? i; return { look: AVATARS[faceIndex(a)], color: tint(i), hat: /[:.]non-la/.test(a) }; }));
+        g.load({ w: s.w, h: s.h, map: s.map, grid: s.grid }, s.ids.map((id, i) => { const a = list.find((x) => x.id === id)?.avatar ?? i; return { ...dressed(a), color: tint(i) }; }));
         Boom.fx = [];
         tags.current.replaceChildren(...s.ids.map((id, i) => { const tag = document.createElement("span"); tag.className = "boom-tag"; tag.dataset.name = (list.find((x) => x.id === id)?.name || "").slice(0, 10); tag.style.background = id === Boom.me ? "#F59E0B" : `color-mix(in srgb, ${tint(i)} 72%, #0B0B0F)`; if (id === Boom.me) tag.style.color = "#0B0B0F"; return tag; }));
       }
@@ -428,7 +417,7 @@ const Scores = ({ view, me }) => {
     <ol className="space-y-1.5" data-testid="scores">
       {ranked(view).map((x, _, all) => (
         <li key={x.id} data-who={x.id} className={`relative rounded-xl bg-slate-900/80 border-2 px-2 py-1 flex items-center gap-2 ${x.id === me ? "border-[#F59E0B]" : "border-white/10"} ${x.isAlive ? "" : "opacity-50"}`}>
-          {duo(view) && <span className="w-2.5 h-8 rounded-full shrink-0" style={{ background: TEAMS[x.team]?.color }} aria-label={TEAMS[x.team]?.name} />}<b className="w-5 text-center">{1 + all.filter((y) => y.pts > x.pts).length}</b><Face i={x.avatar} className="w-10 h-10 shrink-0" />
+          {duo(view) && <span className="w-2.5 h-8 rounded-full shrink-0" style={{ background: TEAMS[x.team]?.color }} aria-label={TEAMS[x.team]?.name} />}<b className="w-5 text-center">{1 + all.filter((y) => y.pts > x.pts).length}</b><Mug i={x.avatar} color={hue(view, x)} className="w-10 h-10 shrink-0" />
           <b className="flex-1 min-w-0 truncate text-[15px]">{x.id === me ? `${x.name} (bạn)` : x.name}{x.bot && <BotTag className="ml-1 align-[1px]" />}{x.left && <span className="font-medium text-slate-300"> đã rời</span>}</b>
           <span className="text-[14px] text-slate-300 whitespace-nowrap">hạ {x.kills}</span><b className="flex items-center text-[#F59E0B] tabular-nums whitespace-nowrap">{x.rounds} hiệp</b>
           {x.id !== me && !x.bot && <button type="button" aria-label={`Xem ${x.name}`} onClick={() => { Sound.tap(); setWho(x.id); }} className="absolute inset-0 rounded-xl" />}
@@ -453,7 +442,7 @@ function BoomEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
       </>}
     >
       <div className="sticker rounded-3xl mx-1 mt-1 px-4 pt-3 pb-4 shrink-0 text-center bg-[#F59E0B] text-[#0B0B0F]">
-        <div className="flex justify-center -mb-1">{won.slice(0, 4).map((p) => <Face key={p.id} i={p.avatar} className="w-20 h-20 -mx-1" />)}</div>
+        <div className="flex justify-center -mb-1">{won.slice(0, 4).map((p) => <Mug key={p.id} i={p.avatar} color={hue(view, p)} className="w-20 h-20 -mx-1" />)}</div>
         <h2 className="comic text-[clamp(26px,8vw,36px)] truncate" data-testid="winner">{crew ? `${crew} thắng!` : won.length ? `${won.map((p) => p.name).join(", ")} thắng!` : "Không ai thắng"}</h2>
         <p className="font-semibold">{crew ? `${won.map((p) => p.name).join(" và ")}, thắng ${top.rounds} hiệp` : top ? `Thắng ${top.rounds} hiệp, hạ ${top.kills} người` : "Ván này chưa ai thắng hiệp nào."}</p>
       </div>
@@ -502,7 +491,7 @@ export const BoomSetup = {
               <h3 className="comic text-center text-[19px] leading-tight mb-1">{t.name}</h3>
               {of(k).map((p) => (
                 <button key={p.id} type="button" disabled={!free(p)} onClick={() => { Sound.tap(); act("TEAM", p.id); }} aria-label={`${p.name}, đổi sang ${TEAMS[1 - k].name}`} className="w-full min-h-[44px] flex items-center gap-1.5 rounded-xl px-1 text-left">
-                  <Face i={p.avatar} className="w-9 h-9 shrink-0" /><b className="flex-1 min-w-0 truncate text-[14px]">{p.id === me ? "Bạn" : p.name}</b>{free(p) && <ArrowLeftRight size={16} className="shrink-0 text-slate-300" />}
+                  <Mug i={p.avatar} color={hue(view, p)} className="w-9 h-9 shrink-0" /><b className="flex-1 min-w-0 truncate text-[14px]">{p.id === me ? "Bạn" : p.name}</b>{free(p) && <ArrowLeftRight size={16} className="shrink-0 text-slate-300" />}
                 </button>
               ))}
               {of(k).length < 2 && Array.from({ length: 2 - of(k).length }, (_, i) => <p key={i} className="min-h-[44px] grid place-items-center text-[14px] text-slate-300">Còn trống</p>)}
@@ -511,6 +500,18 @@ export const BoomSetup = {
         </div>
         <p className="mt-1.5 text-center text-[14px] text-slate-300">{isHost ? "Chạm vào một người để đổi đội cho họ." : view.players.some((p) => p.id === me && free(p)) ? "Chạm vào tên bạn để đổi đội." : "Muốn đổi đội thì nhờ chủ phòng."}</p>
       </div>
+    );
+  },
+  /** Phòng chờ hiện cả người, đúng như khi vào trận. */
+  pic: (view, p) => <Doll i={p.avatar} color={duo(view) ? TEAMS[p.team]?.color : SHIRTS[view.players.indexOf(p) % SHIRTS.length]} className={`mx-auto w-[68px] h-[68px] ${p.connected ? "" : "grayscale opacity-60"}`} />,
+  /** Lối vào tủ đồ của Đặt Boom ngay trong phòng chờ. */
+  Style({ mine, onOpen }) {
+    return (
+      <button type="button" onClick={onOpen} data-testid="style" className={`${GLASS} shrink-0 px-3 min-h-[76px] py-1.5 flex items-center gap-3 text-left`}>
+        <Doll i={mine.avatar} color={SHIRTS[0]} className="w-16 h-16 shrink-0" />
+        <span className="flex-1 min-w-0"><b className="block">Nhân vật, áo và bom</b><span className="block text-[14px] text-slate-300">Vẻ ngoài của bạn trong trận</span></span>
+        <ChevronRight className="shrink-0 text-slate-400" />
+      </button>
     );
   },
   Form({ s, set }) {
