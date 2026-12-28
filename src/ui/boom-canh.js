@@ -7,11 +7,12 @@
  */
 import * as THREE from "three";
 import { INK, geo, box, sph, cyl, cone, cap, tor, dome, patch, ext, star, tex, disc, line, toon, MATS, part, G, tidy, compile, solid } from "./boom-hinh.js";
-import { BURN, TALL, WARN, WIDE, things } from "../game/boom-config.js";
+import { BURN, TALL, WARN, WIDE, sec, things } from "../game/boom-config.js";
 import { ringOf, ringsAt } from "../game/boom-luat.js";
 import { MAPS } from "./boom-map.js";
 import { SHIRTS, hero } from "./boom-nguoi.js";
 import { BOMBS } from "./boom-bom.js";
+import { BOSS } from "./boom-trum.js";
 
 const TILT = Math.sin(57.5 * (Math.PI / 180)); // máy quay nhìn chéo từ trên xuống
 const CELL = 30; // trên màn hình nhỏ, một ô không bao giờ bé hơn chừng này điểm ảnh
@@ -89,7 +90,7 @@ class BoomScene {
     this.cam = new THREE.PerspectiveCamera(11, 1, 1, 200);
     this.kits = {}; this.slow = 0; this.seen = 0; this.time = 0;
   }
-  /** Dựng bàn mới. world: { w, h, grid, key }, who: mỗi người một { look, hat, color, nv, ao, bom }. */
+  /** Dựng bàn mới. world: { w, h, grid, key, boss: có trùm không }, who: mỗi người một { look, hat, color, nv, ao, bom }. */
   load(world, who) {
     this.clear();
     const scene = this.scene = new THREE.Scene();
@@ -103,7 +104,8 @@ class BoomScene {
       shade: [{ geo: new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: "#12305f", transparent: true, opacity: 0.38, depthWrite: false }), order: 0 }],
       bubble: bubble(), hot: decal(square(), "#ff2d1a"), sprout: decal(square(), "#fff04a"), ember: decal(square(), "#7a1206", 0.82), arrow: decal(arrow(), "#ffffff", 0.7),
       spot: [...decal(new THREE.RingGeometry(0.3, 0.44, 28).rotateX(-Math.PI / 2), "#ffffff", 0.95), ...decal(new THREE.CircleGeometry(0.14, 16).rotateX(-Math.PI / 2), "#ffffff", 0.95)],
-      crest: puff(sph(1, 12), "#3fc3e8", 2, true),
+      crest: puff(sph(1, 12), "#3fc3e8", 2, true), ink: puff(sph(1, 12), "#7a3fc4", 2, true),
+      wave: decal(new THREE.RingGeometry(0.86, 1, 36).rotateX(-Math.PI / 2), "#ffffff", 0.85), rage: decal(new THREE.RingGeometry(0.8, 1, 36).rotateX(-Math.PI / 2), "#ff2d1a", 0.8),
       ring: [{ geo: new THREE.RingGeometry(0.82, 1, 28).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: "#ffcf2e", transparent: true, opacity: 0.95, depthWrite: false }), order: 0 }],
     };
     // Đồ vỡ được, bom, vật phẩm và mảnh vỡ của bản đồ này.
@@ -118,7 +120,7 @@ class BoomScene {
       bricks: kit.bricks.map((p) => new Pool(scene, p, n, { cast: true, receive: true })),
       bomb: new Pool(scene, kit.bomb, 80), hot: new Pool(scene, heat(kit.bomb), 80), spark: new Pool(scene, parts.spark, 80), bit: new Pool(scene, kit.bits[0], 90), bit2: new Pool(scene, kit.bits[1], 60),
       items: Object.fromEntries(Object.entries(kit.items).map(([k, p]) => [k, new Pool(scene, p, 60)])),
-      red: new Pool(scene, parts.red, n * 5), tip: new Pool(scene, parts.tip, 200), gold: new Pool(scene, parts.gold, n * 4), pale: new Pool(scene, parts.pale, n), smoke: new Pool(scene, parts.smoke, 120), crest: new Pool(scene, parts.crest, 40),
+      red: new Pool(scene, parts.red, n * 5), tip: new Pool(scene, parts.tip, 200), gold: new Pool(scene, parts.gold, n * 4), pale: new Pool(scene, parts.pale, n), smoke: new Pool(scene, parts.smoke, 240), ink: new Pool(scene, parts.ink, 240), wave: new Pool(scene, parts.wave, 4), rage: new Pool(scene, parts.rage, 2), crest: new Pool(scene, parts.crest, 40),
       bubble: new Pool(scene, parts.bubble, 4), hot2: new Pool(scene, parts.hot, n), sprout: new Pool(scene, parts.sprout, 20), ember: new Pool(scene, parts.ember, n), arrow: new Pool(scene, parts.arrow, 60), spot: new Pool(scene, parts.spot, 6), ...(kit.show && { show: new Pool(scene, kit.show, 2) }),
       shade: new Pool(scene, parts.shade, 200), ring: new Pool(scene, parts.ring, 2),
     };
@@ -130,7 +132,7 @@ class BoomScene {
       return [this.pools[bom], this.pools[`${bom}!`]];
     });
     this.floor(map);
-    this.town(map, world.map);
+    this.town(map, world.map, world.boss);
     const sun = new THREE.DirectionalLight(...map.sun); sun.position.set(-6, 13, 6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -w / 2 - 2, right: w / 2 + 2, top: h / 2 + 2, bottom: -h / 2 - 2, far: 40 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0006;
     scene.add(sun, new THREE.AmbientLight(...map.air));
@@ -140,6 +142,7 @@ class BoomScene {
     this.rings = [...Array(n).keys()].map((i) => ringOf({ w, h }, i));
     this.kind = kinds(kit.bricks.length);
     this.blocks(grid);
+    this.foe = world.boss ? this.lair(world.map) : null; this.shake = 0;
     if (this.area) this.resize(...this.area);
   }
   X(c) { return c - (this.w - 1) / 2; }
@@ -157,9 +160,9 @@ class BoomScene {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), toon({ map: t })); m.receiveShadow = true; this.ground = m; scene.add(m);
   }
   /** Vật cứng trên bàn, rồi sàn kê, lan can và cảnh vật chung quanh. Không thứ nào đổi trong hiệp nên gộp lại cho nhẹ. */
-  town(map, world) {
+  town(map, world, boss) {
     const { w, h, scene } = this; const hw = w / 2; const hh = h / 2; const [side, top] = map.rail;
-    const hard = things(world).map((t) => { const g = map.walls[t.k](t); const o = G(g); o.position.set(this.X(t.c + (t.w - 1) / 2), 0, this.Z(t.r + (t.h - 1) / 2)); return o; });
+    const hard = things(world, boss).map((t) => { const g = map.walls[t.k](t); const o = G(g); o.position.set(this.X(t.c + (t.w - 1) / 2), 0, this.Z(t.r + (t.h - 1) / 2)); return o; });
     this.hard = solid(compile(G(hard)));
     this.hard.traverse((o) => { if (o.isMesh && !(o.material instanceof THREE.ShaderMaterial)) o.castShadow = o.receiveShadow = true; });
     scene.add(this.hard);
@@ -210,7 +213,9 @@ class BoomScene {
     for (let k = 0; k < 6; k++) { const a = Math.random() * 6.3; const v = 1 + Math.random() * 2.4; this.bits.push({ x, y: 0.5, z, vx: Math.cos(a) * v, vy: 3 + Math.random() * 3, vz: Math.sin(a) * v, r: Math.random() * 6, s: 0.8 + Math.random() * 0.7, other: k % 3 === 0, age: 0 }); }
     if (this.bits.length > 140) this.bits.splice(0, this.bits.length - 140);
   }
-  poof(x, z, n = 6) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.3; this.puffs.push({ x: this.X(x), z: this.Z(z), dx: Math.cos(a), dz: Math.sin(a), age: 0 }); } }
+  poof(x, z, n = 6, ink = false) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.3; this.puffs.push({ x: this.X(x), z: this.Z(z), dx: Math.cos(a), dz: Math.sin(a), age: 0, ink }); } }
+  /** Trùm giáng đòn xuống các ô này. */
+  slam(cells, fx) { this.shake = Math.max(this.shake, fx === "rung" ? 0.4 : 0.25); cells.forEach((i) => this.poof(i % this.w, Math.floor(i / this.w), fx === "dam" ? 3 : 4, fx === "muc" || fx === "doc")); }
 
   /** Một khung hình. f: { ps: [{ x, y, face, alive, walk, blink, me }], bombs: [{ x, y, fuse 1→0 }], items: [[ô, loại]] }. dt tính bằng giây. */
   draw(f, dt) {
@@ -219,7 +224,8 @@ class BoomScene {
     this.look(f.ps.find((p) => p.me && p.alive) || null, dt);
     const { bricks, items, ...rest } = P; const all = [...Object.values(rest), ...Object.values(items)];
     all.forEach((p) => p.begin());
-    this.inferno(f.left ?? Infinity, T);
+    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); this.cam.position.x += Math.sin(T * 70) * this.shake * 0.35; this.cam.position.z += Math.cos(T * 57) * this.shake * 0.35; this.cam.updateMatrixWorld(); }
+    if (f.boss && this.foe) this.fight(f.boss, f.beat, T, dt); else this.inferno(f.left ?? Infinity, T);
     if (f.sp) this.show(f.sp, f.beat, T);
     if (f.aim >= 0) P.spot.add(this.X(f.aim % this.w), 0.025, this.Z(Math.floor(f.aim / this.w)), 1 + Math.sin(T * 7) * 0.1);
     f.fly?.forEach((b) => {
@@ -272,7 +278,7 @@ class BoomScene {
     this.bits = this.bits.filter((q) => (q.age += dt) < 0.8);
     this.bits.forEach((q) => { q.vy -= 14 * dt; q.x += q.vx * dt; q.z += q.vz * dt; q.y = Math.max(0.08, q.y + q.vy * dt); (q.other ? P.bit2 : P.bit).add(q.x, q.y, q.z, q.s * Math.min(1, (0.8 - q.age) * 5), q.r + q.age * 6, q.r + q.age * 8); });
     this.puffs = this.puffs.filter((q) => (q.age += dt) < 0.45);
-    this.puffs.forEach((q) => { const k = q.age / 0.45; P.smoke.add(q.x + q.dx * k * 0.7, 0.3 + k * 0.4, q.z + q.dz * k * 0.7, 0.2 * Math.sin(Math.PI * Math.min(1, k + 0.25))); });
+    this.puffs.forEach((q) => { const k = q.age / 0.45; (q.ink ? P.ink : P.smoke).add(q.x + q.dx * k * 0.7, 0.3 + k * 0.4, q.z + q.dz * k * 0.7, 0.2 * Math.sin(Math.PI * Math.min(1, k + 0.25))); });
     all.forEach((p) => p.end());
     this.gl.render(this.scene, this.cam);
     // Máy không theo kịp thì giảm độ nét từng nấc. Bỏ qua vài khung đầu vì lúc đó máy còn đang nạp hình.
@@ -294,6 +300,54 @@ class BoomScene {
       const front = r === on - 1; const s = front ? 1 : 0.62; const q = hash(i) * 6;
       for (const k of front ? [0, 1] : [0]) { const a = q + k * 3.1; const h = 1.25 + Math.sin(T * 9 + q + k * 2) * 0.3; const X = x + (front ? Math.cos(a) * 0.22 : 0); const Z = z + (front ? Math.sin(a) * 0.16 : 0); P.red.add(X, 0.2 * s, Z, [0.3 * s, 0.34 * s * h, 0.3 * s]); P.tip.add(X, 0.5 * s * h, Z, [0.2 * s, 0.24 * s * h, 0.2 * s]); P.gold.add(X, 0.26 * s, Z + 0.13 * s, [0.17 * s, 0.24 * s * h, 0.17 * s]); }
     });
+  }
+  /** Dựng trùm của bản đồ này cùng những thứ đi theo nó. */
+  lair(k) {
+    const { scene } = this; const add = (o) => { scene.add(o); return o; };
+    const o = BOSS[k].make(); add(o.root); o.loose?.forEach(add);
+    if (BOSS[k].kid) this.pools.kid = new Pool(scene, this.kits.kid = this.kits.kid || compile(BOSS[k].kid()), 8);
+    return { o, k, turn: 0, fall: 0, punch: 0, arms: [], fakes: k === "hoi-an" ? [1, 2, 3].map(() => { const x = BOSS[k].make(); x.fire.visible = false; add(x.root); return x; }) : [] };
+  }
+  /** Trùm trong một khung hình. b lấy từ foe() ở boom-may.js, beat: nhịp hiện tại của máy chủ. */
+  fight(b, beat, T, dt) {
+    const { pools: P, w, foe: F } = this; const { o, k } = F; const art = BOSS[k];
+    // Ô sắp trúng đòn: nền đỏ nhấp nháy, ô đậm lớn dần, đầy ô là tới lúc giáng.
+    P.hot2.meshes[0].material.opacity = 0.5 + Math.sin(T * 14) * 0.15;
+    b.marks.forEach((m) => { const wait = m.at - beat; const full = Math.max(0.1, Math.min(1, 1 - wait / sec(1.2))); m.cells.forEach((i) => { const x = this.X(i % w); const z = this.Z(Math.floor(i / w)); P.hot2.add(x, 0.021, z); P.ember.add(x, 0.024, z, 0.9 * full); if (m.fx === "da") P.shade.add(x, 0.03, z, 0.4 * full); }); if (k === "hoi-an" && m.fx === "lua" && wait < 26) for (let i = 0; i < m.cells.length; i++) { const c = m.cells[i]; const near = m.cells.filter((q) => Math.abs((q % w) - (c % w)) + Math.abs(Math.floor(q / w) - Math.floor(c / w)) === 1).length; if (near > 2) P.bomb.add(this.X(c % w), Math.max(0, wait) * 0.2, this.Z(Math.floor(c / w)), 1.1); } });
+    const dead = b.hp <= 0; if (dead) F.fall += dt; F.punch = Math.max(0, F.punch - dt * 5);
+    const X = this.X(b.x); const Z = this.Z(b.y); const { root } = o;
+    const want = b.soft && !o.loose ? 0 : [0, Math.PI, Math.PI / 2, 0, -Math.PI / 2][b.d] * 0.85 + (b.d === 1 ? 0.3 : 0); // lúc mệt thì quay mặt ra cho thấy
+    F.turn += Math.atan2(Math.sin(want - F.turn), Math.cos(want - F.turn)) * Math.min(1, dt * 10);
+    root.position.set(X, 0, Z); root.rotation.set(0, F.turn, 0);
+    art.pose(o, { act: dead ? "nghi" : b.act, k: b.k }, T);
+    const low = b.act === "lan" || b.act === "rinh";
+    root.visible = !low && F.fall < 1.3;
+    if (b.act === "nhay") root.position.y += Math.sin(b.k * Math.PI) * 3.2;
+    if (k !== "hoi-an") root.scale.setScalar(1); // Đèn Lồng Ma tự co giãn lúc biến mất và hiện ra
+    if (F.punch) root.scale.set(1 + F.punch * 0.16, 1 - F.punch * 0.18, 1 + F.punch * 0.16);
+    if (dead) { const q = Math.min(1, F.fall / 1.2); root.rotation.z = Math.sin(F.fall * 22) * 0.12; root.position.y -= q * q * 1.6; root.scale.setScalar(1 - q * 0.45); if (F.fall < 1.2 && Math.random() < dt * 14) this.poof(b.x + (Math.random() - 0.5) * 2.4, b.y + (Math.random() - 0.5) * 2, 5); }
+    if (F.fall < 1.2) P.shade.add(X + 0.1, 0.013, Z + 0.05, b.act === "nhay" ? 1.5 - Math.sin(b.k * Math.PI) * 0.5 : 1.45);
+    if (low) for (const q of [0, 0.5]) P.wave.add(X, 0.03, Z, 0.6 + (((T * 1.2 + q) % 1) * 1.0));
+    if (b.mad && !dead && !b.away) P.rage.add(X, 0.028, Z, 1.6 + Math.sin(T * 9) * 0.08);
+    if (b.soft && !dead) for (let i = 0; i < 5; i++) { const a = T * 3 + i * 1.257; P.spark.add(X + Math.cos(a) * 0.95, 2.7, Z + Math.sin(a) * 0.6, 1.7, 0, -0.9, T * 4); }
+    // Khúc thân nối đuôi nhau, mỗi khúc quay về khúc trước nó.
+    o.loose?.forEach((g, i) => {
+      const n = b.segs.length; const p = b.segs[Math.min(i, n - 1)]; g.visible = !!p && root.visible && F.fall < 1.2 - i * 0.12;
+      if (!p) return;
+      const before = i && i < n ? b.segs[i - 1] : i ? b.segs[n - 2] : b; const dx = before.x - p.x; const dy = before.y - p.y; const far = Math.hypot(dx, dy) || 1; const back = i >= n ? 0.55 : 0;
+      g.position.set(this.X(p.x - (dx / far) * back), Math.abs(Math.sin(T * 5 - i * 0.8)) * 0.06, this.Z(p.y - (dy / far) * back)); g.rotation.y = Math.atan2(dx, dy);
+      P.shade.add(g.position.x + 0.06, 0.013, g.position.z, 0.6);
+    });
+    F.fakes.forEach((x, i) => { const p = b.fakes[i]; x.root.visible = !!p; if (p) { x.root.position.set(this.X(p[0]), 0, this.Z(p[1])); art.pose(x, { act: b.act, k: b.k }, T + i); P.shade.add(this.X(p[0]), 0.013, this.Z(p[1]), 1.2); } });
+    F.arms.forEach((a) => { a.visible = false; });
+    b.arms.forEach((a) => {
+      let g = F.arms.find((x) => !x.visible && x.long === a.n);
+      if (!g) { g = art.arm(a.n); g.long = a.n; F.arms.push(g); this.scene.add(g); }
+      const [dx, dy] = WAY[a.d]; const age = sec(2.2) - a.left; g.visible = true;
+      g.position.set(this.X(a.c) - dx * 0.4, 0, this.Z(a.r) - dy * 0.4); g.rotation.set(0, [0, Math.PI, Math.PI / 2, 0, -Math.PI / 2][a.d], 0, "YXZ");
+      g.rotation.x = -Math.max(0, 1 - age / 3, 1 - a.left / 6) * 0.9; g.rotation.y += Math.sin(T * 4 + a.c) * 0.015;
+    });
+    b.kids.forEach((q) => { const x = this.X(q.x); const z = this.Z(q.y); P.kid.add(x, Math.abs(Math.sin(T * 14 + q.n)) * 0.05, z, 1.5, [0, Math.PI, Math.PI / 2, 0, -Math.PI / 2][q.d]); P.shade.add(x, 0.013, z, 0.36); });
   }
   /** Đặc sản của bản đồ. sp: { at, end, a } như ở boom-dac-san.js, beat: nhịp hiện tại. */
   show({ at, end, a }, beat, T) {
@@ -328,7 +382,7 @@ class BoomScene {
     this.scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
     this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose();
     this.sun.shadow.dispose?.();
-    [...(this.heroes || []).map((x) => x.root), this.around, this.hard].forEach((g) => g.traverse((o) => o.geometry?.dispose()));
+    [...(this.heroes || []).map((x) => x.root), this.around, this.hard, ...(this.foe ? [this.foe.o.root, ...(this.foe.o.loose || []), ...this.foe.fakes.map((x) => x.root), ...this.foe.arms] : [])].forEach((g) => g.traverse((o) => o.geometry?.dispose()));
     if (this.sea) { this.sea.geometry.dispose(); this.sea.material.map.dispose(); this.sea.material.dispose(); this.sea = null; }
     this.scene = null;
   }
@@ -338,19 +392,19 @@ class BoomScene {
 /* ── Ảnh chân dung ── */
 let studio = null; let rest = 0;
 /**
- * Chụp một món hoặc một người, trả về ảnh PNG nền trong. who như ở hero(); bom: chụp quả bom thay vì người. near: chỉ lấy đầu và vai, body: lấy gần thân cho rõ áo.
+ * Chụp một món hoặc một người, trả về ảnh PNG nền trong. who như ở hero(); bom: chụp quả bom thay vì người, boss: chụp trùm. near: chỉ lấy đầu và vai, body: lấy gần thân cho rõ áo.
  * Dùng chung một khung vẽ nhỏ, nghỉ vài giây thì trả lại bộ nhớ cho máy.
  */
-function snap({ bom, near, body, turn = 0.35, ...who }, px = 240) {
+function snap({ boss, act, bom, near, body, turn = 0.35, ...who }, px = 240) {
   if (!studio) { const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); gl.setClearColor(0, 0); studio = { gl, cam: new THREE.PerspectiveCamera(11, 1, 1, 60) }; }
   const { gl, cam } = studio; const scene = new THREE.Scene();
   const sun = new THREE.DirectionalLight("#fff8ea", 2.5); sun.position.set(-4, 7, 7); scene.add(sun, new THREE.AmbientLight("#ffffff", 1.25));
   let o;
-  if (bom) { o = G(solid(compile(BOMBS[bom]())), solid(compile(spark()))); o.children[1].position.set(0.39, 0.9, 0.05); o.children[1].scale.setScalar(0.95); o.children[1].rotation.x = -0.5; } else { const h = hero(who); h.spin.rotation.y = body && SHIRTS[who.ao]?.back ? 0.85 : turn; // đồ sau lưng thì xoay nghiêng cho thấy
+  if (boss) { const b = BOSS[boss].make(); b.root.rotation.y = turn; b.loose?.forEach((x, i) => { x.position.set(-0.5 - Math.sin(i * 0.8 + 0.4) * 0.9, 0, -0.9 - i * 0.62); x.rotation.y = Math.cos(i * 0.8 + 0.4) * 0.8; }); BOSS[boss].pose(b, { act: act || "", k: 0.4 }, 0.3); o = G(b.root, b.loose || []); } else if (bom) { o = G(solid(compile(BOMBS[bom]())), solid(compile(spark()))); o.children[1].position.set(0.39, 0.9, 0.05); o.children[1].scale.setScalar(0.95); o.children[1].rotation.x = -0.5; } else { const h = hero(who); h.spin.rotation.y = body && SHIRTS[who.ao]?.back ? 0.85 : turn; // đồ sau lưng thì xoay nghiêng cho thấy
     h.al.rotation.x = 0.5; h.ar.rotation.x = -0.5; h.l.rotation.x = -0.35; h.r.rotation.x = 0.35; o = h.root; }
   scene.add(o);
-  const tall = bom || near || body ? 0 : new THREE.Box3().setFromObject(o).max.y; // tai dài, mũ cao thì lùi ra cho đủ
-  const [y, size] = bom ? [0.5, 1.3] : near ? [1.18, 1.5] : body ? (SHIRTS[who.ao]?.back ? [0.82, 1.95] : [0.72, 1.6]) : [Math.max(0.92, tall * 0.51), Math.max(2.15, tall * 1.2)];
+  const tall = boss || bom || near || body ? 0 : new THREE.Box3().setFromObject(o).max.y; // tai dài, mũ cao thì lùi ra cho đủ
+  const [y, size] = boss ? (BOSS[boss].frame || [1.25, 4.2]) : bom ? [0.5, 1.3] : near ? [1.18, 1.5] : body ? (SHIRTS[who.ao]?.back ? [0.82, 1.95] : [0.72, 1.6]) : [Math.max(0.92, tall * 0.51), Math.max(2.15, tall * 1.2)];
   const far = size / 2 / Math.tan((5.5 * Math.PI) / 180); const up = 0.5;
   cam.position.set(0, y + Math.sin(up) * far, Math.cos(up) * far); cam.lookAt(0, y, 0); cam.updateMatrixWorld();
   gl.setPixelRatio(1); gl.setSize(px, px, false); gl.render(scene, cam);

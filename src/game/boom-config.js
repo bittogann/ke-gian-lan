@@ -45,7 +45,7 @@ const MAX_ROUNDS = 7;
 const MAX_BOOM = 4;
 /** Bàn nào cũng rộng chừng này ô. Số lẻ để có hàng và cột chính giữa. */
 const [WIDE, TALL] = [17, 13];
-const MODES = { le: "Đấu lẻ", doi: "Đội 2 đấu 2" };
+const MODES = { le: "Đấu lẻ", doi: "Đội 2 đấu 2", boss: "Đánh boss" };
 const TEAMS = [{ name: "Đội Xanh", color: "#1d7bff" }, { name: "Đội Đỏ", color: "#ef4444" }];
 /**
  * Các bản đồ. Hình vẽ ở ../ui/boom-map.js, cùng khóa.
@@ -99,14 +99,34 @@ const MAPS = {
     put: [["san", 6, 5, 5, 3], ["cay", 2, 2, 1, 1], ["da", 4, 3, 2, 1], ["goc", 8, 2, 1, 1], ["goc", 3, 5, 1, 1]],
   },
 };
-/** Mọi vật cứng của một bản đồ, đã lật ra đủ bốn góc: [{ k, c, r, w, h }]. */
-function things(map) {
+/**
+ * Đánh boss: 1 tới 4 người cùng phe. LIVES: mỗi người có mấy mạng khi đánh 1, 2, 3, 4 người. BOSS_SECONDS: hạ trong chừng này giây, không thì thua.
+ * TRAP_BOSS: bị nhốt thì đồng đội có chừng này nhịp để cứu; không ai cứu thì mất một mạng. Đánh một mình thì chờ ít hơn.
+ */
+const LIVES = [0, 4, 3, 2, 2];
+const BOSS_SECONDS = 180;
+const TRAP_BOSS = [sec(2), sec(4)];
+/** Trùm của từng bản đồ. hp: máu khi đánh một mình. put: hai loại cột xếp so le trên bàn, chừa lối rộng ba ô cho trùm đi. */
+const BOSSES = {
+  "cau-rong": { name: "Rồng Thép", hp: 20, put: ["den", "den"], about: "Bò quanh bàn, dừng lại thì phun lửa. Đánh vào khúc nào cũng trúng.", tip: "Nó nghỉ sau khi phun lửa: đặt bom lúc đó đau gấp đôi." },
+  "sai-gon": { name: "Vua Kẹt Xe", hp: 20, put: ["cay", "tram"], about: "Rồ máy rồi húc thẳng tới mép bàn.", tip: "Húc xong nó choáng: đặt bom lúc đó đau gấp đôi." },
+  "hoi-an": { name: "Đèn Lồng Ma", hp: 10, put: ["tru", "gieng"], about: "Biến mất rồi hiện lại cùng bóng giả, thả đèn lửa xuống chỗ có người.", tip: "Con thật có ngọn lửa xanh trên đầu." },
+  "cuu-long": { name: "Cá Sấu Chúa", hp: 20, put: ["coc", "lu"], about: "Lặn dưới sàn rồi vọt lên đớp.", tip: "Đớp xong nó nằm thở: đặt bom rồi chạy ra trước khi nó quật đuôi." },
+  "ha-long": { name: "Bạch Tuộc Vịnh", hp: 20, put: ["da", "da"], about: "Ngồi giữa bàn, quật xúc tu từ mép vào và phun mực quanh mình.", tip: "Đánh vào xúc tu đang nằm trên sàn cũng làm nó mất máu." },
+  "mui-ne": { name: "Bọ Cạp Cát", hp: 18, put: ["cay", "thung"], about: "Đuổi theo người, chích từ xa và gọi đàn con.", tip: "Bom chặn đường được đàn con. Gọi con xong nó nghỉ." },
+  "tay-bac": { name: "Người Đá Rêu", hp: 20, put: ["cay", "goc"], about: "Nhảy tới dậm đất, sóng đất lan bốn hướng, ném đá chắn đường.", tip: "Đứng chéo góc với nó thì sóng đất không tới. Dậm xong nó nghỉ." },
+};
+/** Mọi vật cứng của một bản đồ, đã lật ra đủ bốn góc: [{ k, c, r, w, h }]. boss: bàn đánh boss, chỉ có mười hai cây cột. */
+function things(map, boss) {
   const seen = new Set();
-  return MAPS[map].put.flatMap(([k, c, r, w, h]) => [[c, r], [WIDE - c - w, r], [c, TALL - r - h], [WIDE - c - w, TALL - r - h]].filter(([x, y]) => !seen.has(`${x},${y}`) && seen.add(`${x},${y}`)).map(([x, y]) => ({ k, c: x, r: y, w, h })));
+  const [a, b] = BOSSES[map].put;
+  const list = boss ? [[a, 2, 2, 1, 1], [b, 6, 2, 1, 1], [b, 2, 6, 1, 1], [a, 6, 6, 1, 1]] : MAPS[map].put;
+  return list.flatMap(([k, c, r, w, h]) => [[c, r], [WIDE - c - w, r], [c, TALL - r - h], [WIDE - c - w, TALL - r - h]].filter(([x, y]) => !seen.has(`${x},${y}`) && seen.add(`${x},${y}`)).map(([x, y]) => ({ k, c: x, r: y, w, h })));
 }
 const RANDOM_MAP = "ngau-nhien"; // mỗi hiệp một bản đồ
 const BOOM_DEFAULTS = { mode: "le", rounds: 3, roundSec: 120, drop: "vua", map: RANDOM_MAP, open: true };
 const BOOM_TITLES = {
+  slayer: { name: "Khắc tinh của boss", say: (n) => `Trừ của boss ${n} máu` },
   hunter: { name: "Trùm phá hoại", say: (n) => `Hạ ${n} người` },
   digger: { name: "Thợ phá gạch", say: (n) => `Phá ${n} viên gạch` },
   picker: { name: "Tay săn đồ", say: (n) => `Nhặt ${n} món` },
@@ -119,4 +139,4 @@ const SHIRTS = ["#1d7bff", "#ef4444", "#10b981", "#f59e0b"];
 /** Hướng đi: 0 đứng yên, 1 lên, 2 phải, 3 xuống, 4 trái. */
 const DIR = [[0, 0], [0, -1], [1, 0], [0, 1], [-1, 0]];
 
-export { ALONE, BASE, BOOM_DEFAULTS, BOOM_TITLES, BURN, COUNT, DEATH, DIR, DROPS, FLAME, FUSE, GHOST, GRACE, ITEMS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REACH, REST, ROUND_SECONDS, SAFE, SHIRTS, SLIDE, TALL, TEAMS, TICK, TOP, TRAP, WARN, WIDE, paceOf, sec, things };
+export { ALONE, BASE, BOOM_DEFAULTS, BOOM_TITLES, BOSSES, BOSS_SECONDS, LIVES, TRAP_BOSS, BURN, COUNT, DEATH, DIR, DROPS, FLAME, FUSE, GHOST, GRACE, ITEMS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REACH, REST, ROUND_SECONDS, SAFE, SHIRTS, SLIDE, TALL, TEAMS, TICK, TOP, TRAP, WARN, WIDE, paceOf, sec, things };

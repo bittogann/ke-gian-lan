@@ -45,7 +45,7 @@ const GAMES = {
   spy: { name: "Gián Điệp", from: 3, about: "Ai đang cầm từ khóa khác cả bàn?", Art: Hero, bg: "#0A56C2" },
   wolf: { name: "Ma Sói", from: 5, about: "Đêm Sói cắn, ngày cả làng truy tìm.", Art: WolfScene, bg: "#141C4A" },
   draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Vẽ cho cả phòng đoán, hoặc thi vẽ chấm sao.", Art: DrawScene, bg: "#0B7A55" },
-  boom: { name: "Đặt Boom", from: 2, to: 4, about: "Đặt bom, né lửa. Đấu lẻ hoặc chia đội 2 đấu 2.", Art: BoomScene, bg: "#1D6FD6" },
+  boom: { name: "Đặt Boom", from: 1, to: 4, about: "Đặt bom, né lửa. Đấu lẻ, đội 2 đấu 2, hoặc cùng nhau đánh boss.", Art: BoomScene, bg: "#1D6FD6" },
 };
 const gameName = (view) => GAMES[view?.game]?.name || GAMES.spy.name;
 

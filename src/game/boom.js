@@ -6,20 +6,20 @@
  * Bàn đấu không nằm trong g, để mỗi nhịp không kéo theo việc phát và lưu cả ván. Nó đi đường nhanh: room.js gọi beat() mỗi TICK mili giây
  * rồi gửi thẳng gói trả về cho cả phòng; live() nhận phím bấm.
  */
-import { ALONE, BOOM_DEFAULTS, COUNT, DROPS, GHOST, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
+import { ALONE, BOOM_DEFAULTS, BOSS_SECONDS, COUNT, DROPS, GHOST, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
 import { arena, free, kickBomb, lap, pack, putBomb, step, steer, throwBomb, whole } from "./boom-luat.js";
 import { drive } from "./boom-bot.js";
 import { rnd } from "./config.js";
 import { Table, titler } from "./table.js";
 
-const SCHEMA = "boom-3";
+const SCHEMA = "boom-4";
 const playing = (phase) => ["COUNT", "FIGHT", "SCORE"].includes(phase);
 const fresh = () => ({ inGame: true, isAlive: true, revealed: false, left: false, role: null, word: null, ready: false, hits: 0, gain: 0, won: false, pts: 0, rounds: 0, st: { kills: 0, broke: 0, got: 0, self: 0 } });
 
-function boomTitles(players) {
+function boomTitles(players, boss) {
   const { out, give } = titler(players.filter((p) => p.inGame && p.st));
   const by = (k) => (a, b) => b.st[k] - a.st[k];
-  give("hunter", (p) => p.st.kills > 1, (p) => p.st.kills, by("kills"));
+  if (boss) give("slayer", (p) => p.st.kills > 2, (p) => p.st.kills, by("kills")); else give("hunter", (p) => p.st.kills > 1, (p) => p.st.kills, by("kills"));
   give("digger", (p) => p.st.broke > 9, (p) => p.st.broke, by("broke"));
   give("picker", (p) => p.st.got > 4, (p) => p.st.got, by("got"));
   give("oops", (p) => p.st.self > 1, (p) => p.st.self, by("self"));
@@ -33,8 +33,11 @@ class BoomEngine extends Table {
   static SCHEMA = SCHEMA;
   static DEFAULTS = BOOM_DEFAULTS;
   constructor(saved, code) { super(saved, code); this.s = null; }
-  blank(code) { return { ...super.blank(code), no: 0, map: "", show: null }; }
-  reset() { this.s = null; return { show: null }; }
+  blank(code) { return { ...super.blank(code), no: 0, map: "", show: null, faced: [], downs: 0 }; }
+  reset() { this.s = null; return { show: null, faced: [], downs: 0 }; }
+  /** Đánh boss: 1 tới 4 người cùng phe, mỗi hiệp một con. */
+  get coop() { return this.g.settings.mode === "boss"; }
+  get least() { return this.coop ? 1 : MIN_BOOM; }
   get duo() { return this.g.settings.mode === "doi"; }
   /** Vừa đổi game mà dư người máy thì bớt; người thật thì giữ nguyên. */
   fit() { const { g } = this; while (g.players.length > MAX_BOOM && g.players.some((p) => p.bot)) { const out = g.players.findLast((p) => p.bot); g.players = g.players.filter((p) => p !== out); } }
@@ -78,7 +81,7 @@ class BoomEngine extends Table {
     return {
       game: this.kind, rid: g.rid, gid: g.gid, code: g.code, phase: g.phase, round: g.round, games: g.games || 0, settings: { ...g.settings },
       chat: g.chat, emotes: this.freshEmotes(), throws: this.freshThrows(), talk: this.lobbyTalk(), enters: this.freshEnters(),
-      no: g.no, map: g.map || "", show: g.phase === "SCORE" ? g.show : null,
+      no: g.no, map: g.map || "", downs: g.downs || 0, show: g.phase === "SCORE" ? g.show : null,
       players: g.players.map((p) => ({
         id: p.id, pid: p.pid || "", bot: !!p.bot, name: p.name, team: p.team ?? null, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive, left: !!p.left,
         pts: p.pts || 0, rounds: p.rounds || 0, kills: p.st?.kills || 0, ready: false,
@@ -115,6 +118,7 @@ class BoomEngine extends Table {
   judge() {
     const { s } = this;
     const live = s.ps.filter((p) => p.alive);
+    if (s.boss) return s.boss.hp <= 0 || !live.length || s.left <= 0;
     if (!live.some((p) => !this.find(p.id)?.bot)) s.left = Math.min(s.left, ALONE);
     return new Set(live.map((p) => p.team ?? p.id)).size < 2 || s.left <= 0; // đấu đội: còn đúng một đội
   }
@@ -151,7 +155,7 @@ class BoomEngine extends Table {
   }
   deal() {
     const g = this.g;
-    if (g.players.filter((p) => p.connected).length < MIN_BOOM) { g.error = `Cần ít nhất ${MIN_BOOM} người đang kết nối.`; this.commit(); return; }
+    if (g.players.filter((p) => p.connected).length < this.least) { g.error = `Cần ít nhất ${this.least} người đang kết nối.`; this.commit(); return; }
     const here = g.players.filter((p) => p.connected);
     if (here.length > MAX_BOOM) { g.error = `Đặt Boom chơi tối đa ${MAX_BOOM} người.`; this.commit(); return; }
     if (this.duo && here.length < 4) { g.error = "Đội 2 đấu 2 cần đủ 4 người. Thêm bot cho đủ nhé."; this.commit(); return; }
@@ -169,10 +173,11 @@ class BoomEngine extends Table {
       else if (p.left) Object.assign(p, { isAlive: true, left: false }); // rớt mạng lâu rồi quay lại
     });
     Object.assign(g, { phase: "COUNT", round: g.round + 1, no: g.no + 1, show: null });
-    const maps = Object.keys(MAPS).filter((k) => k !== g.map); // ngẫu nhiên thì không trùng hiệp trước
+    g.faced = [...(g.faced || []), g.map];
+    const maps = Object.keys(MAPS).filter((k) => (this.coop ? !g.faced.includes(k) || g.faced.length > 6 : k !== g.map)); // ngẫu nhiên thì không trùng hiệp trước; đánh boss thì không gặp lại con đã đánh
     g.map = g.settings.map === RANDOM_MAP ? maps[rnd(maps.length)] : g.settings.map;
     const list = this.alive();
-    this.s = arena(list.map((p) => p.id), { ...g.settings, map: g.map, teams: this.duo ? list.map((p) => p.team) : null });
+    this.s = arena(list.map((p) => p.id), { ...g.settings, ...(this.coop && { roundSec: BOSS_SECONDS }), map: g.map, boss: this.coop, teams: this.duo ? list.map((p) => p.team) : null });
     this.last = 0;
     this.hung = true;
     this.setTimer(COUNT);
@@ -185,6 +190,7 @@ class BoomEngine extends Table {
   endRound() {
     const g = this.g;
     const { s } = this;
+    if (s.boss) { this.endBoss(); return; }
     const side = (p) => p.team ?? p.id;
     const sides = [...new Set(s.ps.map(side))].map((k) => { const all = s.ps.filter((p) => side(p) === k); return { k, all, in: all.some((p) => p.alive), up: all.filter(free).length, kills: all.reduce((n, p) => n + p.kills, 0) }; });
     const live = sides.filter((x) => x.in).sort((a, b) => b.up - a.up || b.kills - a.kills);
@@ -201,8 +207,35 @@ class BoomEngine extends Table {
     this.setTimer(REST);
     this.commit();
   }
+  /** Hạ được boss thì cả phe thắng hiệp, kể cả người đã bị loại. */
+  endBoss() {
+    const g = this.g;
+    const { s } = this;
+    const won = s.boss.hp <= 0;
+    if (won) g.downs = (g.downs || 0) + 1;
+    s.ps.forEach((x) => {
+      const p = this.find(x.id);
+      if (!p?.st) return;
+      for (const k of ["kills", "broke", "got", "self"]) p.st[k] += x[k];
+      if (won) p.rounds++;
+      p.pts = p.rounds * 100 + p.st.kills;
+    });
+    Object.assign(g, { phase: "SCORE", show: { by: null, team: null, boss: won ? "win" : "lose", hp: Math.ceil((s.boss.hp / s.boss.max) * 100), why: won ? "last" : s.left <= 0 ? "time" : "none", rows: s.ps.map((p) => ({ id: p.id, kills: p.kills, alive: p.alive })) } });
+    this.setTimer(REST);
+    this.commit();
+  }
   finish() {
     const g = this.g;
+    if (this.coop) {
+      // Thắng ván là hạ được từ một nửa số boss. Không cộng điểm xếp hạng, vì đánh với máy chứ không đấu với ai.
+      const won = g.downs > 0 && g.downs * 2 >= g.round;
+      this.reward((p) => won && p.isAlive && p.rounds > 0, () => 0);
+      g.end = { titles: boomTitles(g.players, true), downs: g.downs, of: g.round };
+      Object.assign(g, { ...this.reset(), phase: "END_GAME" });
+      this.setTimer(0);
+      this.commit();
+      return;
+    }
     const list = this.alive();
     const above = (p) => list.filter((x) => x.pts > p.pts).length;
     // Cùng cách tính với Họa Sĩ Tay Mơ: nhất 3, nhì 2, ba 1, và không quá số người mình vượt qua.
@@ -223,7 +256,7 @@ class BoomEngine extends Table {
     if (x) Object.assign(x, { alive: false, gone: true, trap: 0, d: 0, next: null });
     if (p.discAt === 1) this.keep((q) => q !== p);
     const rest = this.alive();
-    if (rest.length < MIN_BOOM || (this.duo && new Set(rest.map((q) => q.team)).size < 2)) this.finish();
+    if (rest.length < this.least || (this.duo && new Set(rest.map((q) => q.team)).size < 2)) this.finish();
   }
   act(id, type, data) {
     const p = this.find(id);

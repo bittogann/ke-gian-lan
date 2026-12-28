@@ -324,6 +324,8 @@ class Table {
 
   /* Hết ván */
   /** Cộng điểm cả phòng và báo cho bảng xếp hạng chung. won(p): có thắng không; points(p, won): được mấy điểm. */
+  /** Ván cùng phe đánh máy thì không tính là trận thắng trên bảng xếp hạng. */
+  get coop() { return false; }
   reward(won, points) {
     const g = this.g;
     g.games = (g.games || 0) + 1;
@@ -341,7 +343,7 @@ class Table {
     // Chỉ người có tài khoản được cộng vào bảng xếp hạng chung.
     // Ván có bot mà ít người thật quá thì chỉ để tập: không vào bảng xếp hạng, không xu, không nhiệm vụ.
     if (!counts(g.players)) return;
-    this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won ? 1 : 0, coins(p), coins(p) ? { game: this.kind, role: p.role, won: p.won, hits: p.hits || 0, alive: !!p.isAlive, ...this.deed(p) } : null]) });
+    this.events.push({ t: "result", game: `${g.rid}|${g.gid}`, rows: g.players.filter((p) => p.inGame && p.pid).map((p) => [p.pid, p.gain, p.won && !this.coop ? 1 : 0, coins(p), coins(p) ? { game: this.kind, role: p.role, won: p.won, hits: p.hits || 0, alive: !!p.isAlive, ...this.deed(p) } : null]) });
   }
   /** Việc riêng của từng game cần cho nhiệm vụ ngày. */
   deed() { return {}; }

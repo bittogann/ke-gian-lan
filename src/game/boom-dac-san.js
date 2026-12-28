@@ -94,4 +94,4 @@ function scorch(s) {
 const flowing = (s) => s.map === "cuu-long" && !!s.sp && s.t >= s.sp.at;
 const stormy = (s) => s.map === "mui-ne" && !!s.sp && s.t >= s.sp.at;
 
-export { DRIFT, FIRST, flowing, scorch, special, stormy };
+export { DRIFT, FIRST, around, burn, flowing, scorch, special, stormy };

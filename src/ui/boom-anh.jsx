@@ -3,7 +3,7 @@
  * Chưa tải xong hình 3D, hoặc máy không vẽ được 3D, thì hiện gương mặt thường.
  */
 import React, { useEffect, useState } from "react";
-import { Bomb } from "lucide-react";
+import { Bomb, Skull } from "lucide-react";
 import { readWorn } from "../game/trang-tri.js";
 import { AVATARS, Face, faceIndex } from "./chung.jsx";
 
@@ -59,6 +59,11 @@ export function Doll({ i, worn, color, body, className = "" }) {
 export function BombPic({ k, className = "" }) {
   const url = useShot({ bom: k });
   return url ? <img src={url} alt="" draggable="false" className={`object-contain ${className}`} data-doll={k} /> : <span className={`grid place-items-center ${className}`}><Bomb size={34} /></span>;
+}
+/** Chân dung boss của bản đồ k. */
+export function Foe({ k, className = "" }) {
+  const url = useShot({ boss: k });
+  return url ? <img src={url} alt="" draggable="false" className={`object-contain ${className}`} data-doll={k} /> : <span className={`grid place-items-center ${className}`}><Skull size={30} /></span>;
 }
 function Head({ who, dead, className }) {
   const url = useShot({ look: who.look, nv: who.nv, ao: who.ao, color: who.color, near: true });

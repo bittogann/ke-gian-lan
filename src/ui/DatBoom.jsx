@@ -4,12 +4,12 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeftRight, Bomb, ChevronRight, ChevronsUp, Flame, Footprints, LifeBuoy, Loader2, Shield, Skull, Sparkles, Star, Zap } from "lucide-react";
-import { BOOM_TITLES, DEATH, DROPS, ITEMS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, ROUND_SECONDS, SHIRTS, TEAMS, TICK, TOP, WARN } from "../game/boom-config.js";
+import { ArrowLeftRight, Bomb, ChevronRight, ChevronsUp, Flame, Footprints, Heart, LifeBuoy, Loader2, Shield, Skull, Sparkles, Star, Zap } from "lucide-react";
+import { BOOM_TITLES, BOSSES, BOSS_SECONDS, DEATH, DROPS, ITEMS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, ROUND_SECONDS, SHIRTS, TEAMS, TICK, TOP, WARN } from "../game/boom-config.js";
 import { AVATARS, Alert, BotTag, Btn, Bust, GLASS, Gear, PersonSheet, Ranking, Screen, Segment, Sound, Stepper, TierUp, TitleList, TopBar, buzz, useCountdown } from "./chung.jsx";
 import { Confetti } from "./chuyen-dong.jsx";
 import { Boom } from "./boom-may.js";
-import { Doll, Mug, dressed, loadBoom } from "./boom-anh.jsx";
+import { Doll, Foe, Mug, dressed, loadBoom } from "./boom-anh.jsx";
 
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 const ranked = (view) => view.players.filter((p) => p.inGame).sort((a, b) => b.pts - a.pts);
@@ -17,6 +17,7 @@ const ranked = (view) => view.players.filter((p) => p.inGame).sort((a, b) => b.p
 const tint = (i) => (Boom.s?.teams ? TEAMS[Boom.s.teams[i]]?.color : SHIRTS[i]) || "#64748b";
 const shirt = (id) => tint(Boom.s ? Boom.s.ids.indexOf(id) : -1);
 const duo = (view) => view.settings.mode === "doi";
+const hunt = (view) => view.settings.mode === "boss";
 /** Như trên nhưng dùng được cả khi không ở trong trận. */
 const hue = (view, p) => (duo(view) ? TEAMS[p.team]?.color : SHIRTS[Boom.s ? Boom.s.ids.indexOf(p.id) : 0]) || SHIRTS[0];
 
@@ -65,7 +66,7 @@ function Fighters({ view, me }) {
       <Mug i={p.avatar} color={shirt(p.id)} dead={out(p)} className={`${duo(view) ? "w-[26px] h-[26px]" : "w-8 h-8"} shrink-0`} />
       <b className="flex-1 min-w-0 truncate text-[13px]">{p.id === me ? "Bạn" : p.name}</b>
       {Boom.s?.traps[Boom.s.ids.indexOf(p.id)] && <LifeBuoy size={16} color="#7DD3FC" strokeWidth={3} className="shrink-0" aria-label="Đang bị nhốt" />}
-      {!duo(view) && stars(p.rounds)}
+      {hunt(view) ? !out(p) && Boom.s?.lives.length > 0 && <span className="shrink-0 flex items-center text-[13px] font-black text-[#FF8A8A]" data-testid="lives" aria-label={`Còn ${Boom.s.lives[Boom.s.ids.indexOf(p.id)]} mạng`}>{Boom.s.lives[Boom.s.ids.indexOf(p.id)]}<Heart size={12} fill="currentColor" /></span> : !duo(view) && stars(p.rounds)}
     </li>
   );
   if (!duo(view)) return <ul className="flex flex-col gap-1" aria-label="Người chơi">{list.map(row)}</ul>;
@@ -188,6 +189,33 @@ function CountDown({ view }) {
 }
 const WHY = { time: "Hết giờ!", last: "Người sống sót cuối cùng", none: "Không ai sống sót" };
 const teamSays = { time: "Hết giờ! Hơn về số người còn sống hoặc số lần hạ.", last: "Đội kia đã bị hạ hết", none: WHY.none };
+/** Hết một hiệp đánh boss. */
+function BossResult({ view, me }) {
+  const { boss, hp, why, rows } = view.show;
+  const left = useCountdown(view);
+  const last = view.round >= view.settings.rounds;
+  const { name } = BOSSES[view.map];
+  const won = boss === "win";
+  return (
+    <div className="late absolute inset-0 z-20 bg-[#090D16]/65 grid place-items-center p-3" data-testid="round-result" data-boss={boss}>
+      <div className="sticker rounded-3xl bg-[#0F172A] w-full max-w-[420px] max-h-full overflow-y-auto noscroll p-4">
+        <div className="flex items-center gap-3">
+          <Foe k={view.map} className={`w-20 h-20 shrink-0 ${won ? "grayscale" : ""}`} />
+          <div className="min-w-0 flex-1"><h2 className="comic text-[28px] leading-tight text-[#F59E0B]">{won ? `Hạ được ${name}!` : `${name} thắng rồi`}</h2><p className="text-[14px] font-semibold text-slate-200">{won ? "Cả nhóm cùng thắng." : `${why === "time" ? "Hết giờ!" : "Cả nhóm đã hết mạng."} Boss còn ${hp}% máu.`}</p></div>
+        </div>
+        <ol className="mt-3 grid gap-1">
+          {rows.map((r) => ({ ...r, p: view.players.find((p) => p.id === r.id) })).filter((r) => r.p).sort((a, b) => b.kills - a.kills).map(({ p, kills, alive }) => (
+            <li key={p.id} data-who={p.id} className={`flex items-center gap-1.5 rounded-xl bg-slate-800 px-1.5 py-0.5 border-2 ${p.id === me ? "border-[#F59E0B]" : "border-transparent"}`}>
+              <Mug i={p.avatar} color={hue(view, p)} dead={!alive} className="w-7 h-7 shrink-0" /><b className="flex-1 min-w-0 truncate text-[14px]">{p.id === me ? "Bạn" : p.name}</b>
+              <span className="text-[13px] text-slate-300 whitespace-nowrap">trừ {kills} máu</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-center text-[14px] font-semibold text-slate-200">{last ? "Sắp tổng kết ván" : `Boss ${view.round + 1}/${view.settings.rounds} xuất hiện sau ${Math.ceil(left || 0)} giây`}</p>
+      </div>
+    </div>
+  );
+}
 function RoundResult({ view, me }) {
   const { by, team, why, rows } = view.show;
   const crew = team === null || team === undefined ? null : TEAMS[team];
@@ -227,6 +255,7 @@ function Arena({ view, me, onRetry }) {
   const sand = useRef(null);
   const cry = useRef(null);
   const cool = useRef(null);
+  const life = useRef(null);
   const now = useRef(view);
   now.current = view;
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -275,10 +304,19 @@ function Arena({ view, me, onRetry }) {
       setNews((l) => [...l.slice(-2), { at, text }]);
       setTimeout(() => { if (!gone) setNews((l) => l.filter((x) => x.at !== at)); }, 3000);
     };
-    const pal = (i) => { const t = Boom.s.teams; return !!t && i !== Boom.seat && t[i] === t[Boom.seat]; };
+    const pal = (i) => { const t = Boom.s.teams; if (Boom.s.boss) return i !== Boom.seat && Boom.seat >= 0; return !!t && i !== Boom.seat && t[i] === t[Boom.seat]; };
     /** Câu báo giữa màn hình: giờ tử thần, hoặc đặc sản sắp tới. */
+    let mood = { mad: 0, soft: 0, was: "" }; // boss vừa nổi điên lúc nào, đã nhắc người chơi mấy lần
     const shout = (f) => {
-      const { s } = Boom;
+      const { s } = Boom; const z = f.boss;
+      if (z) {
+        const now = performance.now(); if (z.soft && mood.was !== z.act && Boom.on && z.act !== "chao") mood.soft++; mood.was = z.act;
+        life.current.style.width = `${Math.max(0, z.hp / z.max) * 100}%`; life.current.parentElement.dataset.hp = `${z.hp}/${z.max}`; life.current.style.background = z.mad ? "#FF5A1F" : "#EF4444";
+        const say = !Boom.on || z.hp <= 0 ? "" : mood.mad > now ? `${BOSSES[s.map].name} nổi điên!` : z.soft && mood.soft < 4 && mood.soft > 0 ? "Boss đang mệt, đặt bom mau!" : "";
+        const text = life.current.nextSibling; const show = say || BOSSES[s.map].name;
+        if (text.textContent !== show) { text.textContent = show; text.classList.toggle("text-[#FFE14D]", !!say); }
+        return;
+      }
       const say = !Boom.on ? "" : f.left <= DEATH + WARN && f.left > DEATH - 50 ? "Giờ tử thần! Chạy vào giữa!" : f.sp && f.beat < f.sp.at ? MAPS[s.map]?.show.warn : "";
       if (cry.current.textContent !== say) { cry.current.textContent = say; cry.current.hidden = !say; if (say && f.left <= DEATH + WARN) Sound.turn(); }
     };
@@ -297,16 +335,21 @@ function Arena({ view, me, onRetry }) {
         if (what === "f") { g.blast(a); bangs++; }
         else if (what === "b") { bricks = true; g.poof(a % s.w, Math.floor(a / s.w), 5); }
         else if (what === "q") g.poof(a % s.w, Math.floor(a / s.w), 5);
-        else if (what === "w") Sound.tick(true);
+        else if (what === "w" || what === "m") Sound.tick(true);
+        else if (what === "y") { g.slam(a, b); Sound.boom(0.5); buzz(30); }
+        else if (what === "k") g.poof(a, b, 8);
+        else if (what === "z") { if (g.foe) g.foe.punch = 1; Sound.pick(); if (f.boss) pop("plus", b > 1 ? `-${a} x2` : `-${a}`, f.boss.x, f.boss.y, 2.6); }
+        else if (what === "v") { mood.mad = performance.now() + 2200; g.slam([], "rung"); Sound.down(); buzz([60, 40, 60]); }
+        else if (what === "k!") { g.slam([], "rung"); g.poof(a, b, 14); Sound.boom(1); buzz([80, 40, 160]); }
         else if (what === "h") { if (a !== Boom.seat) Sound.drop(); }
         else if (what === "t") { if (a === Boom.seat) { Sound.down(); buzz([80, 40, 80]); } else if (pal(a)) { Sound.tick(true); buzz(40); } }
-        else if (what === "r") { g.poof(f.ps[a].x, f.ps[a].y, 8); if (b >= 0) tell(`${nameOf(b)} cứu ${nameOf(a)}`); if (a === Boom.seat || b === Boom.seat) { Sound.open(); buzz(40); } }
+        else if (what === "r") { g.poof(f.ps[a].x, f.ps[a].y, 8); if (b >= 0) tell(`${nameOf(b)} cứu ${nameOf(a)}`); else if (s.boss) tell(`${nameOf(a)} mất một mạng`); if (a === Boom.seat || b === Boom.seat) { Sound.open(); buzz(40); } }
         else if (what === "g") { bricks = true; g.crumble(a); }
         else if (what === "s") { g.poof(f.ps[a].x, f.ps[a].y, 8); if (a === Boom.seat) { Sound.open(); buzz(60); } }
         else if (what === "n") { if (a === Boom.seat) { Sound.pick(); pop("plus", MAPS[s.map]?.items[b] ? `${MAPS[s.map].items[b]}: ${ITEMS[b].name.toLowerCase()}` : ITEMS[b].name, f.ps[a].x, f.ps[a].y, 1.4); } }
         else if (what === "d") {
           g.poof(f.ps[a].x, f.ps[a].y, 8);
-          tell(how === 2 ? `${nameOf(a)} dính tường lửa` : b === a ? `${nameOf(a)} dính bom của mình` : b < 0 ? `${nameOf(a)} bị loại` : `${nameOf(b)} hạ ${nameOf(a)}`);
+          tell(s.boss ? `${nameOf(a)} hết mạng` : how === 2 ? `${nameOf(a)} dính tường lửa` : b === a ? `${nameOf(a)} dính bom của mình` : b < 0 ? `${nameOf(a)} bị loại` : `${nameOf(b)} hạ ${nameOf(a)}`);
           if (a === Boom.seat) { Sound.down(); buzz([120, 60, 200]); }
         }
       }
@@ -323,7 +366,8 @@ function Arena({ view, me, onRetry }) {
       if (s.key !== key) {
         key = s.key;
         const list = now.current.players;
-        g.load({ w: s.w, h: s.h, map: s.map, grid: s.grid }, s.ids.map((id, i) => { const a = list.find((x) => x.id === id)?.avatar ?? i; return { ...dressed(a), color: tint(i) }; }));
+        mood = { mad: 0, soft: 0, was: "" };
+        g.load({ w: s.w, h: s.h, map: s.map, grid: s.grid, boss: !!s.boss }, s.ids.map((id, i) => { const a = list.find((x) => x.id === id)?.avatar ?? i; return { ...dressed(a), color: tint(i) }; }));
         Boom.fx = [];
         tags.current.replaceChildren(...s.ids.map((id, i) => { const tag = document.createElement("span"); tag.className = "boom-tag"; tag.dataset.name = (list.find((x) => x.id === id)?.name || "").slice(0, 10); tag.style.background = id === Boom.me ? "#F59E0B" : `color-mix(in srgb, ${tint(i)} 72%, #0B0B0F)`; if (id === Boom.me) tag.style.color = "#0B0B0F"; return tag; }));
       }
@@ -339,7 +383,7 @@ function Arena({ view, me, onRetry }) {
         const name = p.me ? "Bạn" : tag.dataset.name; const text = p.trap ? `${pal(i) ? `Cứu ${name}!` : name} ${Math.ceil((p.trap.left * TICK) / 1000)}` : name;
         if (tag.textContent !== text) tag.textContent = text;
         if (seen) {
-          let [x, y] = p.alive ? g.at(p.x, p.y, p.trap ? 2.1 : 1.98) : g.at(p.out.x, p.out.y, p.out.d === 3 ? 1.05 : 1.95); y = Math.max(9, y);
+          let [x, y] = p.alive ? g.at(p.x, p.y, p.trap ? 2.1 : 1.98) : g.at(p.out.x, p.out.y, p.out.d === 3 ? 1.05 : 1.95); y = Math.max(top + 9, y);
           // Ở ngoài khung hình thì thẻ tên nằm ở mép màn hình, để biết người đó ở phía nào.
           const out = g.roam && (x < l || x > l + w || y > top + h + 24);
           if (g.roam) { x = Math.max(l + 24, Math.min(l + w - 24, x)); y = Math.min(top + h - 10, y); }
@@ -371,8 +415,8 @@ function Arena({ view, me, onRetry }) {
   const out = phase === "FIGHT" && !Boom.live && !outside;
   const head = (
     <div className={`${PANEL} px-3 py-1 text-center`}>
-      <b ref={time} className="comic block text-[28px] leading-none tabular-nums" role="timer" data-testid="clock">{clock(view.settings.roundSec)}</b>
-      <span className="block text-[12px] font-bold leading-tight whitespace-nowrap">Hiệp {view.round}/{view.settings.rounds}</span>
+      <b ref={time} className="comic block text-[28px] leading-none tabular-nums" role="timer" data-testid="clock">{clock(hunt(view) ? BOSS_SECONDS : view.settings.roundSec)}</b>
+      <span className="block text-[12px] font-bold leading-tight whitespace-nowrap">{hunt(view) ? "Boss" : "Hiệp"} {view.round}/{view.settings.rounds}</span>
     </div>
   );
   // Tai thỏ và thanh vuốt của máy: khung nằm ngang thì mép trên của máy là mép trái của game.
@@ -389,18 +433,21 @@ function Arena({ view, me, onRetry }) {
       <Stick lie={lie} />
       <div className="absolute inset-0 flex pointer-events-none" style={pad}>
         <div className="shrink-0 flex flex-col gap-1.5" style={{ width: side }}><div className="flex pointer-events-auto"><Gear /></div><Fighters view={view} me={me} /></div>
-        <div ref={free} className="flex-1 min-w-0" />
+        <div className="flex-1 min-w-0 flex flex-col">
+          {hunt(view) && BOSSES[view.map] && <div className="shrink-0 mx-auto w-full max-w-[440px] h-7 mb-1 relative rounded-full overflow-hidden border-[3px] border-[#0B0B0F] bg-[#0B0F1A] shadow-[0_0_0_2px_#fff]" data-testid="boss-hp"><i ref={life} className="absolute inset-y-0 left-0 bg-[#EF4444] transition-[width] duration-200" style={{ width: "100%" }} /><b className="comic absolute inset-0 grid place-items-center text-[17px] leading-none whitespace-nowrap" role="status" data-testid="boss-says" /></div>}
+          <div ref={free} className="flex-1 min-h-0" />
+        </div>
         <div className="shrink-0 flex flex-col justify-between gap-2" style={{ width: side }}><div className="flex flex-col gap-2">{head}<Stats /></div><Buttons off={out || !seated} cool={cool} /></div>
       </div>
       <ul className="absolute z-10 flex flex-col gap-1 items-end text-right pointer-events-none" style={{ top: 118, right: pad.paddingRight, width: side }} aria-live="polite" data-testid="news">
         {news.map((x) => <li key={x.at} className="rise rounded-xl bg-[#0B0B0F]/80 px-2.5 py-0.5 text-[13px] leading-snug font-bold">{x.text}</li>)}
       </ul>
       <p ref={cry} className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full border-[3px] border-[#0B0B0F] bg-[#EF4444] shadow-[0_0_0_2px_#fff] px-4 py-0.5 comic text-[22px] whitespace-nowrap pointer-events-none" style={{ top: 10 }} role="status" data-testid="cry" hidden />
-      {stuck && <p className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: 12 }} role="status" data-testid="stuck">{stuck.slips ? "Bạn bị nhốt! Sắp tự thoát nếu đối thủ không chạm vào" : duo(view) ? "Bạn bị nhốt! Chờ đồng đội chạm vào" : "Bạn bị nhốt! Hết giờ là bị loại"}</p>}
-      {outside && <p className="fadeout absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: 12 }} role="status" data-testid="outside">Bạn bị loại rồi. Đi quanh bàn và ném bom vào nhé!</p>}
-      {(out || !seated) && !stuck && phase !== "SCORE" && Boom.s && <p className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: 12 }} role="status" data-testid="watching">{seated || mine?.isAlive === false ? "Bạn đã bị hạ, đang xem tiếp" : "Bạn sẽ vào đấu từ hiệp sau"}</p>}
-      {phase === "COUNT" && state === "ok" && <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none"><div className="text-center"><CountDown view={view} />{MAPS[view.map] && <p className="comic title text-[30px] leading-tight mb-2" data-testid="map">{MAPS[view.map].name}</p>}{MAPS[view.map] && <p className="mx-auto mb-2 max-w-[380px] rounded-xl bg-[#0B0B0F]/80 px-3 py-1 text-[14px] font-bold" data-testid="special">{MAPS[view.map].show.name}: {MAPS[view.map].show.about}</p>}{mine?.inGame && duo(view) && <p className="mx-auto mb-2 w-fit rounded-full border-[3px] border-[#0B0B0F] px-4 py-1 text-[16px] font-black" style={{ background: TEAMS[mine.team]?.color }} data-testid="my-team">Bạn ở {TEAMS[mine.team]?.name}</p>}{lie && <p className="rounded-full bg-[#0B0B0F]/80 px-3 py-1 text-[14px] font-bold">Cầm ngang điện thoại để chơi</p>}</div></div>}
-      {phase === "SCORE" && view.show && <RoundResult view={view} me={me} />}
+      {stuck && <p className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: 12 }} role="status" data-testid="stuck">{hunt(view) ? (Boom.s.ids.length > 1 ? (stuck.slips ? "Bạn bị nhốt! Đồng đội không cứu kịp thì mất một mạng" : "Mạng cuối! Chờ đồng đội chạm vào để cứu") : stuck.slips ? "Bạn bị nhốt! Mất một mạng rồi thoát ra" : "Bạn hết mạng rồi!") : stuck.slips ? "Bạn bị nhốt! Sắp tự thoát nếu đối thủ không chạm vào" : duo(view) ? "Bạn bị nhốt! Chờ đồng đội chạm vào" : "Bạn bị nhốt! Hết giờ là bị loại"}</p>}
+      {outside && <p className="fadeout absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: 12 }} role="status" data-testid="outside">Bạn bị loại rồi. {hunt(view) ? "Đi quanh bàn và ném bom vào boss nhé!" : "Đi quanh bàn và ném bom vào nhé!"}</p>}
+      {(out || !seated) && !stuck && phase !== "SCORE" && Boom.s && <p className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: 12 }} role="status" data-testid="watching">{seated || mine?.inGame ? "Bạn đã bị hạ, đang xem tiếp" : "Bạn sẽ vào đấu từ hiệp sau"}</p>}
+      {phase === "COUNT" && state === "ok" && <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none"><div className="text-center"><CountDown view={view} />{MAPS[view.map] && <p className="comic title text-[30px] leading-tight mb-2" data-testid="map">{hunt(view) ? BOSSES[view.map].name : MAPS[view.map].name}</p>}{MAPS[view.map] && <p className="mx-auto mb-2 max-w-[380px] rounded-xl bg-[#0B0B0F]/80 px-3 py-1 text-[14px] font-bold" data-testid="special">{hunt(view) ? `${BOSSES[view.map].about} ${BOSSES[view.map].tip}` : `${MAPS[view.map].show.name}: ${MAPS[view.map].show.about}`}</p>}{mine?.inGame && duo(view) && <p className="mx-auto mb-2 w-fit rounded-full border-[3px] border-[#0B0B0F] px-4 py-1 text-[16px] font-black" style={{ background: TEAMS[mine.team]?.color }} data-testid="my-team">Bạn ở {TEAMS[mine.team]?.name}</p>}{lie && <p className="rounded-full bg-[#0B0B0F]/80 px-3 py-1 text-[14px] font-bold">Cầm ngang điện thoại để chơi</p>}</div></div>}
+      {phase === "SCORE" && view.show && (view.show.boss ? <BossResult view={view} me={me} /> : <RoundResult view={view} me={me} />)}
       {state !== "ok" && (
         <div className="absolute inset-0 z-10 bg-[#090D16]/80 grid place-items-center text-center p-6" role="status">
           {state === "load" ? <div><Loader2 size={40} className="animate-spin mx-auto text-[#F59E0B]" /><p className="comic text-3xl mt-3">Đang dựng bàn đấu…</p></div>
@@ -419,7 +466,7 @@ const Scores = ({ view, me }) => {
         <li key={x.id} data-who={x.id} className={`relative rounded-xl bg-slate-900/80 border-2 px-2 py-1 flex items-center gap-2 ${x.id === me ? "border-[#F59E0B]" : "border-white/10"} ${x.isAlive ? "" : "opacity-50"}`}>
           {duo(view) && <span className="w-2.5 h-8 rounded-full shrink-0" style={{ background: TEAMS[x.team]?.color }} aria-label={TEAMS[x.team]?.name} />}<b className="w-5 text-center">{1 + all.filter((y) => y.pts > x.pts).length}</b><Mug i={x.avatar} color={hue(view, x)} className="w-10 h-10 shrink-0" />
           <b className="flex-1 min-w-0 truncate text-[15px]">{x.id === me ? `${x.name} (bạn)` : x.name}{x.bot && <BotTag className="ml-1 align-[1px]" />}{x.left && <span className="font-medium text-slate-300"> đã rời</span>}</b>
-          <span className="text-[14px] text-slate-300 whitespace-nowrap">hạ {x.kills}</span><b className="flex items-center text-[#F59E0B] tabular-nums whitespace-nowrap">{x.rounds} hiệp</b>
+          <span className="text-[14px] text-slate-300 whitespace-nowrap">{hunt(view) ? `trừ ${x.kills} máu` : `hạ ${x.kills}`}</span>{!hunt(view) && <b className="flex items-center text-[#F59E0B] tabular-nums whitespace-nowrap">{x.rounds} hiệp</b>}
           {x.id !== me && !x.bot && <button type="button" aria-label={`Xem ${x.name}`} onClick={() => { Sound.tap(); setWho(x.id); }} className="absolute inset-0 rounded-xl" />}
         </li>
       ))}
@@ -430,6 +477,7 @@ const Scores = ({ view, me }) => {
 function BoomEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
   const won = ranked(view).filter((p) => p.won);
   const [top] = won;
+  const boss = hunt(view);
   const crew = duo(view) && top && won.every((p) => p.team === top.team) ? TEAMS[top.team].name : "";
   return (<>
     <Confetti />
@@ -442,9 +490,9 @@ function BoomEnd({ view, me, isHost, tierUp, ctl, onLeave }) {
       </>}
     >
       <div className="sticker rounded-3xl mx-1 mt-1 px-4 pt-3 pb-4 shrink-0 text-center bg-[#F59E0B] text-[#0B0B0F]">
-        <div className="flex justify-center -mb-1">{won.slice(0, 4).map((p) => <Mug key={p.id} i={p.avatar} color={hue(view, p)} className="w-20 h-20 -mx-1" />)}</div>
-        <h2 className="comic text-[clamp(26px,8vw,36px)] truncate" data-testid="winner">{crew ? `${crew} thắng!` : won.length ? `${won.map((p) => p.name).join(", ")} thắng!` : "Không ai thắng"}</h2>
-        <p className="font-semibold">{crew ? `${won.map((p) => p.name).join(" và ")}, thắng ${top.rounds} hiệp` : top ? `Thắng ${top.rounds} hiệp, hạ ${top.kills} người` : "Ván này chưa ai thắng hiệp nào."}</p>
+        <div className="flex justify-center -mb-1">{boss && !won.length && view.map && <Foe k={view.map} className="w-24 h-24" />}{won.slice(0, 4).map((p) => <Mug key={p.id} i={p.avatar} color={hue(view, p)} className="w-20 h-20 -mx-1" />)}</div>
+        <h2 className="comic text-[clamp(26px,8vw,36px)] truncate" data-testid="winner">{boss ? (view.end.downs ? `Hạ được ${view.end.downs}/${view.end.of} boss!` : "Boss thắng rồi!") : crew ? `${crew} thắng!` : won.length ? `${won.map((p) => p.name).join(", ")} thắng!` : "Không ai thắng"}</h2>
+        <p className="font-semibold">{boss ? (top ? "Cả nhóm cùng thắng ván này." : view.end.downs ? "Hạ từ một nửa số boss thì mới thắng ván." : "Rủ thêm bạn hoặc thêm bot rồi thử lại nhé.") : crew ? `${won.map((p) => p.name).join(" và ")}, thắng ${top.rounds} hiệp` : top ? `Thắng ${top.rounds} hiệp, hạ ${top.kills} người` : "Ván này chưa ai thắng hiệp nào."}</p>
       </div>
       {tierUp && <TierUp name={tierUp} />}
       <TitleList view={view} me={me} titles={view.end.titles} names={BOOM_TITLES} />
@@ -460,7 +508,7 @@ export function BoomGame(props) {
   const { view, me } = props;
   const [turn, setTurn] = useState(0); // tăng lên thì dựng lại cả cảnh
   const by = view.show?.by; const mate = view.players.find((p) => p.id === me);
-  const ours = by === me || (Number.isInteger(view.show?.team) && mate?.inGame && mate.team === view.show.team);
+  const ours = view.show?.boss === "win" || by === me || (Number.isInteger(view.show?.team) && mate?.inGame && mate.team === view.show.team);
   useEffect(() => { if (view.phase === "FIGHT") { Sound.turn(); buzz(60); } else if (view.phase === "SCORE") { if (ours) Sound.win(); else Sound.open(); } }, [view.phase, view.no]); // eslint-disable-line react-hooks/exhaustive-deps
   if (view.phase === "END_GAME") return <BoomEnd {...props} />;
   return <Arena key={`${view.gid}|${turn}`} {...props} onRetry={() => setTurn((n) => n + 1)} />;
@@ -470,13 +518,26 @@ export function BoomGame(props) {
 export const BoomSetup = {
   min: MIN_BOOM,
   max: MAX_BOOM,
-  minFor: (s) => (s.mode === "doi" ? 4 : MIN_BOOM),
+  minFor: (s) => (s.mode === "doi" ? 4 : s.mode === "boss" ? 1 : MIN_BOOM),
   nice: 4,
   summary({ s }) {
+    if (s.mode === "boss") return { main: `Đánh ${s.rounds} boss, mỗi con ${clock(BOSS_SECONDS)}`, more: [`${MODES.boss}, 1 đến ${MAX_BOOM} người cùng phe`, `Boss: ${s.map === RANDOM_MAP ? "mỗi hiệp một con" : BOSSES[s.map].name}`, `Vật phẩm: ${DROPS[s.drop][0].toLowerCase()}`, s.open ? "Phòng công khai" : "Phòng riêng, vào bằng mã"] };
     return { main: `${s.rounds} hiệp, mỗi hiệp ${clock(s.roundSec)}`, more: [`${MODES[s.mode]}, tối đa ${MAX_BOOM} người`, `Bản đồ: ${s.map === RANDOM_MAP ? "mỗi hiệp một nơi" : MAPS[s.map].name}`, `Vật phẩm: ${DROPS[s.drop][0].toLowerCase()}`, s.open ? "Phòng công khai" : "Phòng riêng, vào bằng mã"] };
   },
   Mode({ s, set }) {
-    return <Segment label="Cách chơi" value={s.mode} options={Object.entries(MODES)} onChange={(mode) => set({ mode })} />;
+    return (<>
+      <Segment label="Cách chơi" value={s.mode} options={Object.entries(MODES)} onChange={(mode) => set({ mode })} />
+      {s.mode === "boss" && (
+        <div className="shrink-0" role="group" aria-label="Chọn boss" data-testid="bosses">
+          <div className="grid grid-cols-4 gap-1.5">{[[RANDOM_MAP, "Ngẫu nhiên"], ...Object.entries(BOSSES).map(([k, x]) => [k, x.name])].map(([k, name]) => (
+            <button key={k} type="button" aria-pressed={s.map === k} onClick={() => { Sound.tap(); set({ map: k }); }} className={`rounded-2xl border-[3px] px-0.5 pb-1 pt-0.5 min-h-[92px] flex flex-col items-center justify-end ${s.map === k ? "bg-[#DCEBFC] text-[#0B0B0F] border-[#F59E0B]" : "bg-slate-900/80 border-white/10"}`}>
+              {k === RANDOM_MAP ? <span className="flex-1 grid place-items-center"><Skull size={34} /></span> : <Foe k={k} className="w-14 h-14" />}<b className="text-[12.5px] leading-tight text-center">{name}</b>
+            </button>
+          ))}</div>
+          <p className="mt-1.5 text-center text-[14px] text-slate-300">{s.map === RANDOM_MAP ? "Chơi một mình cũng được. Càng đông người, boss càng nhiều máu." : BOSSES[s.map].about}</p>
+        </div>
+      )}
+    </>);
   },
   /** Chia đội ở phòng chờ, ai cũng thấy. Chạm vào mình để đổi đội; chủ phòng chạm ai cũng được. */
   Teams({ view, me, isHost, act }) {
@@ -517,11 +578,11 @@ export const BoomSetup = {
   Form({ s, set }) {
     const i = ROUND_SECONDS.indexOf(s.roundSec);
     return (<>
-      <div className="shrink-0"><p className="font-semibold mb-2">Bản đồ</p>
+      {s.mode !== "boss" && <div className="shrink-0"><p className="font-semibold mb-2">Bản đồ</p>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn bản đồ">{[[RANDOM_MAP, { name: "Mỗi hiệp một nơi" }], ...Object.entries(MAPS)].map(([k, m]) => <button key={k} type="button" aria-pressed={s.map === k} onClick={() => { Sound.tap(); set({ map: k }); }} className={`min-h-[44px] px-3.5 rounded-full text-[15px] font-bold ${s.map === k ? "bg-[#DCEBFC] text-[#0B0B0F]" : "bg-slate-800 text-slate-200"}`}>{m.name}</button>)}</div>
-      </div>
-      <Stepper label="Số hiệp" value={`${s.rounds} hiệp`} canDown={s.rounds > 1} canUp={s.rounds < MAX_ROUNDS} onDown={() => set({ rounds: s.rounds - 1 })} onUp={() => set({ rounds: s.rounds + 1 })} />
-      <Stepper label="Mỗi hiệp" value={clock(s.roundSec)} canDown={i > 0} canUp={i < ROUND_SECONDS.length - 1} onDown={() => set({ roundSec: ROUND_SECONDS[i - 1] })} onUp={() => set({ roundSec: ROUND_SECONDS[i + 1] })} />
+      </div>}
+      <Stepper label={s.mode === "boss" ? "Số boss" : "Số hiệp"} value={`${s.rounds} ${s.mode === "boss" ? "con" : "hiệp"}`} canDown={s.rounds > 1} canUp={s.rounds < MAX_ROUNDS} onDown={() => set({ rounds: s.rounds - 1 })} onUp={() => set({ rounds: s.rounds + 1 })} />
+      {s.mode !== "boss" && <Stepper label="Mỗi hiệp" value={clock(s.roundSec)} canDown={i > 0} canUp={i < ROUND_SECONDS.length - 1} onDown={() => set({ roundSec: ROUND_SECONDS[i - 1] })} onUp={() => set({ roundSec: ROUND_SECONDS[i + 1] })} />}
       <div className="shrink-0"><p className="font-semibold mb-2">Vật phẩm rơi ra</p><Segment label="Vật phẩm rơi ra" value={s.drop} options={Object.entries(DROPS).map(([k, [name]]) => [k, name])} onChange={(v) => set({ drop: v })} /></div>
     </>);
   },
@@ -541,6 +602,16 @@ export const BoomRules = () => (
       <li>Trên điện thoại: luôn cầm ngang máy, ngón trái kéo để chạy, ngón phải bấm đặt bom. Trên máy tính: phím mũi tên hoặc WASD để chạy, phím cách để đặt bom, phím K hoặc Shift để đá bom.</li>
       <li>Hết số hiệp, ai thắng nhiều hiệp nhất thì thắng ván; bằng nhau thì xét số người đã hạ. Vào giữa ván thì đấu từ hiệp sau.</li>
     </ol>
+    <h3 className="comic text-[24px] mt-5 mb-2">Đánh boss</h3>
+    <ul className="space-y-2 text-[15px] leading-snug list-disc pl-5 marker:text-[#F59E0B]">
+      <li>1 đến 4 người cùng phe, mỗi hiệp gặp một boss trong 3 phút. Lửa bom chạm vào boss là nó mất máu. Càng đông người, boss càng nhiều máu.</li>
+      <li>Ô đỏ trên sàn là chỗ boss sắp giáng đòn: chạy ra ngay. Đừng chạm vào boss, trừ lúc nó mệt.</li>
+      <li>Boss có sao quay trên đầu là đang mệt: trúng bom lúc này đau gấp đôi, có 1,5 đến 3 giây.</li>
+      <li>Trúng đòn thì bị nhốt trong bóng. Đồng đội chạm vào là cứu được, không ai cứu thì mất một mạng. Chơi một mình có 4 mạng, hai người mỗi người 3 mạng, ba hoặc bốn người mỗi người 2 mạng.</li>
+      <li>Hết mạng vẫn được đứng ngoài ném bom vào boss. Boss còn 40% máu thì nổi điên, ra đòn nhanh hơn.</li>
+      <li>Hạ từ một nửa số boss là thắng ván. Đánh boss không cộng điểm xếp hạng. Xu và nhiệm vụ chỉ tính khi có từ 3 người thật, như các ván khác.</li>
+    </ul>
+    <ul className="mt-3 space-y-2 text-[15px] leading-snug">{Object.entries(BOSSES).map(([k, x]) => <li key={k} className="flex items-center gap-3"><Foe k={k} className="w-16 h-16 shrink-0" /><span><b className="block">{x.name} ({MAPS[k].name})</b>{x.about} {x.tip}</span></li>)}</ul>
     <h3 className="comic text-[24px] mt-5 mb-2">Vật phẩm giấu trong đồ vỡ</h3>
     <p className="mb-2 text-[15px] text-slate-200">Mỗi bản đồ có quả bom và vật phẩm mang hình riêng. Vòng màu dưới chân vật phẩm cho biết tác dụng, nơi nào cũng giống nhau.</p>
     <ul className="space-y-2">

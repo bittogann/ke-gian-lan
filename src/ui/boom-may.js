@@ -46,7 +46,7 @@ const Boom = {
       const a = d.all;
       const fresh = d.k !== this.k;
       this.k = d.k;
-      this.s = { w: a.w, h: a.h, map: a.m, teams: a.tm || null, grid: Array.from(a.g, Number), bombs: [], ids: a.ids, stats: a.c, alive: a.p.map((p) => !!(p[3] & 1)), items: Object.fromEntries(a.i), left: a.l, traps: [], outs: [], sp: a.sp || null, fly: [], key: fresh ? d.k : `${d.k}|${now}` };
+      this.s = { w: a.w, h: a.h, map: a.m, teams: a.tm || null, grid: Array.from(a.g, Number), bombs: [], ids: a.ids, stats: a.c, alive: a.p.map((p) => !!(p[3] & 1)), items: Object.fromEntries(a.i), left: a.l, traps: [], outs: [], sp: a.sp || null, boss: a.zz ? { ...a.zz } : null, lives: [], fly: [], key: fresh ? d.k : `${d.k}|${now}` };
       Object.assign(this, { snaps: [], ghosts: [], off: null, late: 0, fx: [], passed: {}, out: null });
       this.sit();
       this.snap(a, now);
@@ -63,6 +63,8 @@ const Boom = {
     if (what === "g") s.grid[a] = 0;
     else if (what === "b") s.grid[a] = 2;
     else if (what === "w") s.sp = a;
+    else if (what === "m") s.boss?.marks.push(a);
+    else if (what === "k!" && s.boss) s.boss.marks = [];
     else if (what === "h") s.fly.push({ seat: a, u: b / 100, i: c, at: now });
     else if (what === "i") s.items[a] = b;
     else if (what === "x") delete s.items[a];
@@ -79,6 +81,7 @@ const Boom = {
     s.traps = d.p.map((p) => (p[3] & 8 ? { left: p[6], slips: !!p[7] } : null));
     s.outs = d.p.map((p) => (p[3] & 16 ? { u: p[6] / 100, wait: p[7] } : null));
     if (s.sp && d.t >= s.sp.end) s.sp = null;
+    if (d.z && s.boss) { s.boss.marks = s.boss.marks.filter((m) => m.at > d.t); s.boss.hp = d.z[3]; [s.lives] = d.z.slice(-1); }
     s.fly = s.fly.filter((x) => now - x.at < GHOST.fly * TICK + 60);
     if (this.outside && !this.out) this.out = { u: s.outs[this.seat].u, far: 3, told: 0, sent: s.outs[this.seat].u, acc: 0, cool: 0 };
     if (this.calls) { this.calls = false; this.onChange(); }
@@ -88,7 +91,7 @@ const Boom = {
     if (last && d.t <= last.t) this.snaps = [];
     if (this.off === null || Math.abs(o - this.off) > 1000) { this.off = o; this.late = 0; } else if (o < this.off) this.off = o; else this.off += (o - this.off) * 0.02;
     this.late = Math.max(o - this.off, this.late * 0.97);
-    this.snaps.push({ t: d.t, p: d.p.map(([x, y, face, f]) => ({ x: x / 1000, y: y / 1000, face, safe: !!(f & 2), go: !!(f & 4) })), b: d.b, outs: s.outs });
+    this.snaps.push({ t: d.t, p: d.p.map(([x, y, face, f]) => ({ x: x / 1000, y: y / 1000, face, safe: !!(f & 2), go: !!(f & 4) })), b: d.b, outs: s.outs, z: d.z });
     if (this.snaps.length > 12) this.snaps.shift();
     this.ghosts = this.ghosts.filter((g) => {
       const real = d.b.find((b) => b[3] === this.seat && Math.round(b[1] / 1000) === g.x && Math.round(b[2] / 1000) === g.y);
@@ -187,6 +190,15 @@ const Boom = {
   },
   kick() { if (this.on && this.live && this.stats.kick) this.send({ k: this.k, q: 1 }); },
 
+  /** Trùm và đồ của nó ở giữa hai gói tin a và b, xếp như wire() ở boom-trum.js. */
+  foe(a, b, mid, T) {
+    const at = (u, v) => ({ x: mid(u[0] / 1000, v[0] / 1000), y: mid(u[1] / 1000, v[1] / 1000) });
+    const kids = new Map(a[9].map((k) => [k[0], k]));
+    const { max, marks } = this.s.boss;
+    return { ...at(a, b), d: b[2], hp: this.s.boss.hp, max, act: b[4], k: Math.max(0, Math.min(1, (T - b[5]) / Math.max(1, b[6] - b[5]))), mad: !!(b[7] & 1), soft: !!(b[7] & 4), away: !!(b[7] & 8), T, marks,
+      segs: b[8].map((v, i) => at(a[8][i] || v, v)), kids: b[9].map((k) => ({ ...at((kids.get(k[0]) || k).slice(1), k.slice(1)), n: k[0], d: k[3] })), fakes: b[10], arms: b[11].map(([c, r, d, n, end]) => ({ c, r, d, n, left: end - T })) };
+  },
+
   /** Hình của một khung: mọi người, bom và đồ đang ở đâu. */
   frame(now, dt) {
     const { s, snaps, mine: m } = this;
@@ -220,7 +232,7 @@ const Boom = {
     s.bombs.forEach((x) => { if (!b.b.some((y) => y[0] === x.n)) bombs.push({ x: x.x, y: x.y, fuse: x.fuse / FUSE, seat: s.ids.indexOf(x.o) }); });
     this.ghosts.forEach((g) => bombs.push({ x: g.x, y: g.y, fuse: 1, seat: this.seat }));
     const beat = snaps[snaps.length - 1].t + Math.min(6, (now - this.seen) / TICK); // nhịp hiện tại của máy chủ, ước chừng
-    return { ps, bombs, beat, left: s.left - (this.on ? Math.min(6, (now - this.seen) / TICK) : 0), sp: s.sp, aim: this.on && this.outside && this.out && !this.cool ? aim(s, this.out.u, this.out.far) : -1,
+    return { ps, bombs, beat, boss: b.z && s.boss ? this.foe(a.z || b.z, b.z, mid, T) : null, left: s.left - (this.on ? Math.min(6, (now - this.seen) / TICK) : 0), sp: s.sp, aim: this.on && this.outside && this.out && !this.cool ? aim(s, this.out.u, this.out.far) : -1,
       fly: s.fly.map((x) => ({ ...x, k: Math.min(1, (now - x.at) / (GHOST.fly * TICK)), from: perch(s, x.u) })), items: Object.entries(s.items).map(([c, kind]) => [Number(c), kind]) };
   },
 };

@@ -57,7 +57,10 @@ function play({ lag, jit, secs, lively }) {
   return { turns, bombs, fixes: Boom.fixes, far: far.toFixed(2), jump: jump.toFixed(2) };
 }
 for (const [lag, jit, most] of [[5, 0, 0.12], [40, 10, 0.12], [90, 40, 0.25], [150, 120, 0.4]]) {
-  const r = play({ lag, jit, secs: 120, lively: 40 });
+  // Tính chung bốn trận, vì đường đi ngẫu nhiên nên một trận lẻ có thể lệch khá xa mức thường.
+  const all = Array.from({ length: 4 }, () => play({ lag, jit, secs: 120, lively: 40 }));
+  const sum = (k) => all.reduce((n, x) => n + Number(x[k]), 0); const top = (k) => Math.max(...all.map((x) => Number(x[k])));
+  const r = { turns: sum("turns"), bombs: sum("bombs"), fixes: sum("fixes"), far: top("far"), jump: top("jump") };
   const rate = r.fixes / r.turns;
   console.log(`trễ ${lag} ms, dao động ${jit} ms: ${r.turns} lần đổi hướng, ${r.bombs} bom, phải sửa vị trí ${r.fixes} lần, lệch xa nhất ${r.far} ô, nhảy lớn nhất một khung ${r.jump} ô`);
   must(rate <= most, `trễ ${lag}+${jit}: phải sửa vị trí quá nhiều (${rate.toFixed(2)} mỗi lần đổi hướng)`);

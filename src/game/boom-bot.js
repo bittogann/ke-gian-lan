@@ -4,6 +4,7 @@
  */
 import { BURN, DIR, FLAME, FUSE, GHOST, paceOf, sec } from "./boom-config.js";
 import { DRIFT, flowing, scorch, stormy } from "./boom-dac-san.js";
+import { body, keepOff, threats } from "./boom-trum.js";
 import { BRICK, aim, blocked, cell, cellOf, free, lap, mates, putBomb, rays, ringOf, throwBomb } from "./boom-luat.js";
 
 /** Bom đang trượt hoặc trôi thì sẽ nổ ở đâu: đoán tới ô gặp vật cản hoặc tới lúc nổ. */
@@ -15,7 +16,7 @@ function rest(s, b) {
   return { ...b, x, y };
 }
 /** Ô i còn bao nhiêu nhịp thì thành tường lửa. */
-const doom = (s, i) => { const k = ringOf(s, i); return k < BURN.length ? s.left - BURN[k] : Infinity; };
+const doom = (s, i) => { if (s.boss) return Infinity; const k = ringOf(s, i); return k < BURN.length ? s.left - BURN[k] : Infinity; };
 /** Mỗi ô còn bao nhiêu nhịp thì có lửa. Tính cả nổ dây chuyền. */
 function danger(s, more = []) {
   const list = [...s.bombs, ...more].map((x) => rest(s, x)).map((b) => ({ b, at: b.fuse, cells: rays(s, b).cells }));
@@ -25,6 +26,7 @@ function danger(s, more = []) {
   }
   const map = {};
   list.forEach(({ at, cells }) => cells.forEach((i) => { (map[i] = map[i] || []).push(at); }));
+  if (s.boss) Object.entries(threats(s)).forEach(([i, at]) => { (map[i] = map[i] || []).push(at); });
   scorch(s).forEach((i) => { (map[i] = map[i] || []).push(s.sp.at - s.t); });
   return map;
 }
@@ -33,13 +35,14 @@ function roads(s, p, map) {
   const per = 1 / paceOf(p.speed);
   const hot = (i, at) => doom(s, i) < at + per || (s.fl[i] && s.fl[i].t - s.t >= at - per * 0.6) || (map[i] || []).some((x) => at > x - per && at < x + FLAME + per * 0.6);
   const start = cellOf(s, p);
+  const off = s.boss ? keepOff(s) : null; // đừng chui vào trùm; đang đứng trong đó thì được đi ra
   const seen = { [start]: { n: 0, d: 0 } };
   const line = [start];
   for (const i of line) {
     const c = i % s.w; const r = Math.floor(i / s.w);
     for (let d = 1; d < 5; d++) {
       const x = c + DIR[d][0]; const y = r + DIR[d][1]; const j = y * s.w + x;
-      if (seen[j] || blocked(s, p, x, y) || hot(j, (seen[i].n + 1) * per)) continue;
+      if (seen[j] || blocked(s, p, x, y) || (off?.has(j) && !off.has(i)) || hot(j, (seen[i].n + 1) * per)) continue;
       seen[j] = { n: seen[i].n + 1, from: i, d };
       line.push(j);
     }
@@ -57,7 +60,8 @@ function think(s, p) {
   const map = danger({ ...s, bombs: seenBombs });
   const here = cellOf(s, p);
   const seen = roads(s, p, map);
-  const cool = (i) => !map[i] && !s.fl[i];
+  const off = s.boss ? keepOff(s) : null;
+  const cool = (i) => !map[i] && !s.fl[i] && !off?.has(Number(i));
   const calm = (i) => cool(i) && doom(s, i) > sec(4.5); // tường lửa sắp tới thì cũng coi như có lửa
   if (!calm(here)) {
     const to = nearest(seen, calm) ?? (cool(here) ? undefined : nearest(seen, cool));
@@ -69,12 +73,13 @@ function think(s, p) {
   const balls = s.ps.filter((q) => q.alive && q.trap && q !== p && !fog(cellOf(s, q)) && seen[cellOf(s, q)] && seen[cellOf(s, q)].n * per < q.trap - s.t && cool(cellOf(s, q)));
   const ball = balls.sort((a, b) => mates(p, b) - mates(p, a) || seen[cellOf(s, a)].n - seen[cellOf(s, b)].n)[0];
   if (ball && (mates(p, ball) || seen[cellOf(s, ball)].n < 5 + p.dare * 2)) return firstStep(seen, cellOf(s, ball)) || p.face;
-  const foes = s.ps.filter((q) => free(q) && q !== p && !mates(p, q) && !fog(cellOf(s, q))).map((q) => cellOf(s, q));
+  const foes = s.boss ? body(s) : s.ps.filter((q) => free(q) && q !== p && !mates(p, q) && !fog(cellOf(s, q))).map((q) => cellOf(s, q));
   const mine = s.bombs.filter((b) => b.o === p.id).length;
   const bomb = (i) => ({ n: 0, x: i % s.w, y: Math.floor(i / s.w), o: p.id, fuse: FUSE, r: p.fire, pi: !!p.pierce, v: 0, pass: [p.id] });
   /** Đặt ở ô này thì được gì, và có chạy kịp không. */
   const worth = (i) => {
     const { cells, bricks } = rays(s, bomb(i));
+    if (s.boss) return Math.min(2, bricks.length) + (cells.some((x) => foes.includes(x)) ? 3 : 0);
     return bricks.length + foes.filter((f) => cells.includes(f)).length * (p.dare ?? 2) + (cells.some((x) => foes.includes(x - 1) || foes.includes(x + 1)) ? 0.6 : 0);
   };
   const flees = () => {
@@ -90,7 +95,7 @@ function think(s, p) {
     const next = danger(s, [b]);
     return s.ps.some((q) => free(q) && q !== p && !mates(p, q) && hit.includes(cellOf(s, q)) && nearest(roads(after, q, next), (i) => !next[i] && !s.fl[i]) === undefined);
   };
-  if (mine < p.bomb && foes.some((f) => Math.abs((f % s.w) - (here % s.w)) + Math.abs(Math.floor(f / s.w) - Math.floor(here / s.w)) <= p.fire) && traps() && flees()) { putBomb(s, p); return 0; }
+  if (!s.boss && mine < p.bomb && foes.some((f) => Math.abs((f % s.w) - (here % s.w)) + Math.abs(Math.floor(f / s.w) - Math.floor(here / s.w)) <= p.fire) && traps() && flees()) { putBomb(s, p); return 0; }
   const loot = nearest(seen, (i) => s.items[i] && calm(i));
   if (loot !== undefined && seen[loot].n < 9) return firstStep(seen, loot);
   if (mine < p.bomb) {
@@ -116,7 +121,7 @@ function haunt(s, p) {
   if (s.t < p.ready + (p.lazy ??= sec(1 + Math.random() * 4))) { p.goal = null; return; }
   if (!p.goal) {
     const foes = s.ps.filter((q) => free(q) && !mates(p, q));
-    const q = foes[Math.floor(Math.random() * foes.length)];
+    const q = s.boss || foes[Math.floor(Math.random() * foes.length)];
     if (!q) return;
     const far = 1 + Math.floor(Math.random() * GHOST.far); const off = Math.floor(Math.random() * 3) - 1;
     p.goal = { far, u: [q.x + off, s.w + q.y + off, 2 * s.w + s.h - 1 - q.x + off, lap(s) - 1 - q.y + off][Math.floor(Math.random() * 4)] + 0.5 };
