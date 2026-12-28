@@ -1,5 +1,6 @@
 /*
- * AI tạo từ khóa của Gián Điệp và từ để vẽ của Họa Sĩ Tay Mơ. Mặc định máy chủ nhờ AI của Cloudflare (makePair, makeWords), không ai trong phòng thấy trước.
+ * AI tạo từ khóa của Gián Điệp và từ để vẽ của Họa Sĩ Tay Mơ (makePair, makeWords), chạy trên máy chủ, không ai trong phòng thấy trước.
+ * Có khóa Claude của chủ game thì nhờ Claude trước (claude.js), không thì nhờ AI của Cloudflare.
  * Khi hết lượt miễn phí trong ngày thì chủ phòng dùng key riêng (generatePair, generateWords): chạy trên máy họ, key không gửi lên máy chủ của game.
  */
 import { MAX_WORDS, pairProblem, rnd, shuffle } from "./config.js";
@@ -154,10 +155,15 @@ const askCloudflare = (ai, { max = 2000, count } = {}) => async (model, prompt) 
   return typeof out === "string" ? out : JSON.stringify(out || "");
 };
 
-/** Nhờ AI của Cloudflare. used là các từ đã chơi, từ cũ tới mới. */
-const makePair = (ai, { hint, used }) => think({ models: CLOUDFLARE_MODELS, ask: askCloudflare(ai), ...pairTask({ hint, used, shown: 80 }) });
+/** Nhờ Claude trước nếu có (claude lấy từ claudeFor), không được thì nhờ AI của Cloudflare. Mỗi bên làm lại đề từ đầu. */
+async function thinkBoth(claude, ai, max, task) {
+  if (claude) try { return await think({ ...claude, ...task() }); } catch (e) { if (!(e instanceof FriendlyError)) console.error("claude", e); }
+  return think({ models: CLOUDFLARE_MODELS, ask: askCloudflare(ai, { max }), ...task() });
+}
+/** used là các từ đã chơi, từ cũ tới mới. */
+const makePair = (ai, { hint, used }, claude) => thinkBoth(claude, ai, 2000, () => pairTask({ hint, used, shown: 80 }));
 /** Từ cho cả một ván vẽ, chỉ một lần gọi. n: xin chừng này từ, need: ít nhất phải có. */
-const makeWords = (ai, task) => think({ models: CLOUDFLARE_MODELS, ask: askCloudflare(ai, { max: 3000 }), ...wordTask({ ...task, shown: 120 }) });
+const makeWords = (ai, task, claude) => thinkBoth(claude, ai, 3000, () => wordTask({ ...task, shown: 120 }));
 
 /** Dùng key riêng của chủ phòng. */
 async function generatePair({ hint, key, used, remember }) {
@@ -213,11 +219,11 @@ function buildWords({ hint, fast, used, n, note }) {
 }
 
 /** Hỏi AI tới khi có kết quả dùng được, hoặc ném FriendlyError. Không có bộ từ dự phòng nào trong code. */
-async function think({ models, ask, build, read, tired }) {
+async function think({ models, ask, build, read, tired, tries = 6 }) {
   let mi = 0;
   let note = "";
   let last = null;
-  for (let attempt = 0; attempt < 6 && mi < models.length; attempt++) {
+  for (let attempt = 0; attempt < tries && mi < models.length; attempt++) {
     try {
       const r = read(await ask(models[mi], build(note)));
       if (r.value) return r.value;

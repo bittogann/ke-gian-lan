@@ -6,6 +6,7 @@ import { hasBad } from "./filter.js";
 import { HAVE_MAX } from "./config.js";
 import { FriendlyError, makePair, makeWords } from "./ai.js";
 import { botJobs } from "./bot-ai.js";
+import { claudeFor } from "./claude.js";
 import { fresh, learn } from "./bot-hoc.js";
 
 const DAY = 86400e3;
@@ -38,9 +39,10 @@ const jobs = {
     if (full) return full;
     const { results } = await env.DB.prepare("SELECT a, b FROM words ORDER BY id DESC LIMIT ?").bind(RECENT).all();
     const seen = [...results.reverse().flatMap((x) => [x.a, x.b]), ...used];
+    const claude = claudeFor(env, { max: 400, effort: "medium" });
     try {
-      let pair = await makePair(env.AI, { hint, used: seen });
-      if (Object.values(pair).some(hasBad)) pair = await makePair(env.AI, { hint, used: seen });
+      let pair = await makePair(env.AI, { hint, used: seen }, claude);
+      if (Object.values(pair).some(hasBad)) pair = await makePair(env.AI, { hint, used: seen }, claude);
       await env.DB.batch([
         env.DB.prepare("INSERT INTO words (a, b) VALUES (?, ?)").bind(pair.civilianWord, pair.impostorWord),
         env.DB.prepare("DELETE FROM words WHERE id < (SELECT MAX(id) FROM words) - 200"),
@@ -52,7 +54,7 @@ const jobs = {
   async words({ hint, fast, used, n, need, extra }, { env, who, take }) {
     const full = !extra && await spent(who, take);
     if (full) return full;
-    try { return { words: await makeWords(env.AI, { hint, fast, used, n, need }) }; } catch (e) { return noWords(e); }
+    try { return { words: await makeWords(env.AI, { hint, fast, used, n, need }, claudeFor(env, { max: 1500, effort: "medium" })) }; } catch (e) { return noWords(e); }
   },
   /** Lấy một món khỏi kho của người ném. Một lệnh duy nhất nên bấm từ hai máy cùng lúc cũng không ném quá số đang có. */
   async pay({ uid, k }, { env }) {

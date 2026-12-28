@@ -12,6 +12,7 @@ import { dropUser, friendRoutes, tidyFriends } from "./friends.js";
 import { dropItems, giveGift, shopRoutes, tidyGifts } from "./shop.js";
 import { dailyRoutes } from "./nhiem-vu.js";
 import { quickRoutes } from "./choi-nhanh.js";
+import { aiRoutes } from "./claude.js";
 import { dropResets, openResets, resetRoutes, tidyResets } from "./mat-khau.js";
 
 export { Room } from "./room.js";
@@ -294,7 +295,7 @@ const roomOf = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code), { locati
 const maskIp = async (req) => (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
 const need = (me) => { if (!me) throw new Bad(401, "Bạn cần đăng nhập lại."); return me; };
 
-Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need, boss }), dailyRoutes({ Bad, say, need }), quickRoutes({ Bad, say, limit, roomOf }),
+Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need, boss }), dailyRoutes({ Bad, say, need }), quickRoutes({ Bad, say, limit, roomOf }), aiRoutes({ Bad, say, boss }),
   resetRoutes({ Bad, say, limit, boss, plain, before, sha, random, readUser, readKey, openSession, profile, bannedText }));
 
 export default {
