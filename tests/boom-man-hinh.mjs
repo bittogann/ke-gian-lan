@@ -13,6 +13,7 @@ const p = await device(b, url, "Bình", { code: h.code, width: 390, height: 844,
 ok(await h.getByText("2 hiệp, mỗi hiệp 1:00").count() === 1, "nhớ cài đặt của lần trước");
 ok(await p.evaluate(() => !!window.KGL_BOOM || new Promise((r) => { setTimeout(() => r(!!window.KGL_BOOM), 2000); })), "khung cảnh được tải sẵn ở phòng chờ");
 ok(!readFileSync("public/index.html", "utf8").includes("WebGLRenderer"), "trang chính không kéo theo phần 3D");
+await tap(h, "2 hiệp, mỗi hiệp 1:00"); await tap(h, "Chợ nổi"); await h.getByRole("button", { name: "Chợ nổi", pressed: true }).waitFor(); await tap(h, "Khổng lồ"); await shot(h, "chon-ban-do"); await tap(h, "Xong"); await p.getByText("Bản đồ: Chợ nổi, cỡ khổng lồ").waitFor(); ok(true, "chủ phòng chọn bản đồ và cỡ, máy kia thấy ngay");
 await tap(h, "Bắt đầu");
 for (const x of [h, p]) await x.locator("[data-testid=arena][data-state=ok]").waitFor();
 const state = (x) => x.evaluate(() => { const l = window.__in.filter((m) => m.includes('"t":"LIVE"')).map((m) => JSON.parse(m).d); const all = l.findLast((m) => m.all)?.all; const t = l.findLast((m) => m.p); return { ids: all?.ids, g: all?.g, w: all?.w, all: all?.p, p: t?.p, b: t?.b }; });
@@ -46,7 +47,7 @@ const s3 = await state(h); ok(s3.p[ih][0] !== s2.p[ih][0] || s3.p[ih][1] !== s2.
 
 /* Bình tự nổ, Chủ thắng hiệp */
 await p.getByTestId("drop").dispatchEvent("pointerdown"); await nap(250); ok((await state(h)).b.length === 1, "bấm nút thì bom hiện trên máy kia");
-await nap(2350); await shot(h, "no");
+await nap(2350); await shot(h, "no"); ok(!/BÙM/i.test(await h.getByTestId("arena").innerText()), "bom nổ không hiện chữ BÙM");
 await h.getByTestId("round-result").waitFor(); await nap(1300); ok(/Bạn thắng hiệp 1/.test(await h.getByTestId("round-result").innerText()) && /Chủ thắng hiệp 1/.test(await p.getByTestId("round-result").innerText()), "cả hai máy hiện đúng người thắng hiệp");
 const card = await h.getByTestId("round-result").locator("> div").boundingBox(); ok(inside(card, 568, 320), "bảng kết quả hiệp vừa màn hình ngang nhỏ"); await shot(h, "ket-qua-hiep");
 await p.setViewportSize({ width: 844, height: 390 }); await nap(400); ok(await p.getByTestId("arena").getAttribute("data-lie") === "false" && inside(await box(p, "drop"), 844, 390), "mở khóa xoay rồi xoay máy: khung không bị xoay hai lần");

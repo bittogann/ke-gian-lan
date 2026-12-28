@@ -6,9 +6,10 @@
  * Bàn đấu không nằm trong g, để mỗi nhịp không kéo theo việc phát và lưu cả ván. Nó đi đường nhanh: room.js gọi beat() mỗi TICK mili giây
  * rồi gửi thẳng gói trả về cho cả phòng; live() nhận phím bấm.
  */
-import { ALONE, BOOM_DEFAULTS, COUNT, DROPS, MAX_ROUNDS, MIN_BOOM, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
+import { ALONE, BOOM_DEFAULTS, COUNT, DROPS, MAPS, MAX_ROUNDS, MIN_BOOM, RANDOM_MAP, REST, ROUND_SECONDS, SIZES, TICK } from "./boom-config.js";
 import { arena, kickBomb, pack, putBomb, step, steer, whole } from "./boom-luat.js";
 import { drive } from "./boom-bot.js";
+import { rnd } from "./config.js";
 import { Table, titler } from "./table.js";
 
 const SCHEMA = "boom-1";
@@ -32,7 +33,7 @@ class BoomEngine extends Table {
   static SCHEMA = SCHEMA;
   static DEFAULTS = BOOM_DEFAULTS;
   constructor(saved, code) { super(saved, code); this.s = null; }
-  blank(code) { return { ...super.blank(code), no: 0, show: null }; }
+  blank(code) { return { ...super.blank(code), no: 0, map: "", show: null }; }
   reset() { this.s = null; return { show: null }; }
   setSettings(patch) {
     const s = this.g.settings;
@@ -41,6 +42,8 @@ class BoomEngine extends Table {
     if (Number.isInteger(patch.rounds)) s.rounds = Math.min(MAX_ROUNDS, Math.max(1, patch.rounds));
     if (ROUND_SECONDS.includes(patch.roundSec)) s.roundSec = patch.roundSec;
     if (typeof patch.drop === "string" && Object.hasOwn(DROPS, patch.drop)) s.drop = patch.drop;
+    if (typeof patch.size === "string" && Object.hasOwn(SIZES, patch.size)) s.size = patch.size;
+    if (patch.map === RANDOM_MAP || (typeof patch.map === "string" && Object.hasOwn(MAPS, patch.map))) s.map = patch.map;
     this.commit();
   }
 
@@ -50,7 +53,7 @@ class BoomEngine extends Table {
     return {
       game: this.kind, rid: g.rid, gid: g.gid, code: g.code, phase: g.phase, round: g.round, games: g.games || 0, settings: { ...g.settings },
       chat: g.chat, emotes: this.freshEmotes(), throws: this.freshThrows(), talk: this.lobbyTalk(), enters: this.freshEnters(),
-      no: g.no, show: g.phase === "SCORE" ? g.show : null,
+      no: g.no, map: g.map || "", show: g.phase === "SCORE" ? g.show : null,
       players: g.players.map((p) => ({
         id: p.id, pid: p.pid || "", bot: !!p.bot, name: p.name, avatar: this.look(p), host: !!p.host, connected: p.connected, inGame: p.inGame, isAlive: p.isAlive, left: !!p.left,
         pts: p.pts || 0, rounds: p.rounds || 0, kills: p.st?.kills || 0, ready: false,
@@ -130,7 +133,9 @@ class BoomEngine extends Table {
       else if (p.left) Object.assign(p, { isAlive: true, left: false }); // rớt mạng lâu rồi quay lại
     });
     Object.assign(g, { phase: "COUNT", round: g.round + 1, no: g.no + 1, show: null });
-    this.s = arena(this.alive().map((p) => p.id), g.settings);
+    const maps = Object.keys(MAPS).filter((k) => k !== g.map); // ngẫu nhiên thì không trùng hiệp trước
+    g.map = g.settings.map === RANDOM_MAP ? maps[rnd(maps.length)] : g.settings.map;
+    this.s = arena(this.alive().map((p) => p.id), { ...g.settings, map: g.map });
     this.last = 0;
     this.hung = true;
     this.setTimer(COUNT);

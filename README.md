@@ -21,7 +21,7 @@ Bốn game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 | Gián Điệp | `src/game/engine.js`, `config.js`, `ai.js` | `src/ui/KeGianLan.jsx` |
 | Ma Sói | `src/game/wolf.js`, `wolf-config.js` | `src/ui/MaSoi.jsx`, hình các vai ở `src/ui/vai.jsx` |
 | Họa Sĩ Tay Mơ | `src/game/draw.js`, `draw-config.js` | `src/ui/HoaSi.jsx`, bảng vẽ ở `src/ui/bang-ve.js` |
-| Đặt Boom | `src/game/boom.js`, bàn đấu `boom-luat.js`, bot `boom-bot.js`, số liệu `boom-config.js` | `src/ui/DatBoom.jsx`, cảnh 2.5D `src/ui/boom-canh.js`, đường mạng nhanh `src/ui/boom-may.js` |
+| Đặt Boom | `src/game/boom.js`, bàn đấu `boom-luat.js`, bot `boom-bot.js`, số liệu `boom-config.js` | `src/ui/DatBoom.jsx`, cảnh 2.5D `src/ui/boom-canh.js`, các bản đồ `src/ui/boom-map.js`, khối dựng hình `src/ui/boom-hinh.js`, đường mạng nhanh `src/ui/boom-may.js` |
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
@@ -133,6 +133,8 @@ Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` 
 
 - **Chỉnh độ khó, vật phẩm, thời gian nổ, tốc độ:** mọi con số ở `src/game/boom-config.js`. `DROPS` là tỉ lệ gạch có đồ, `ITEMS` là tỉ lệ từng món, `TOP` là mức tối đa.
 - Máy chủ tính 20 nhịp mỗi giây và là nơi duy nhất quyết định bom nổ lúc nào, trúng ai. Máy người chơi chỉ cho nhân vật của mình đi trước bằng cùng hàm `move()`, nên sửa cách đi thì sửa ở `boom-luat.js`, đừng viết riêng ở giao diện.
+- **Thêm bản đồ:** khai báo tên và kiểu xếp tường trong `MAPS` (`boom-config.js`), rồi vẽ sàn, gạch, tường và cảnh chung quanh dưới cùng tên trong `src/ui/boom-map.js`. Cỡ bản đồ ở `SIZES`. Chạy `node tests/boom.mjs` để chắc là không có ô nào bị bịt kín.
+- Bàn đấu to hơn màn hình thì máy quay đi theo người chơi, không để ô nào bé hơn `CELL` điểm ảnh (`boom-canh.js`). Người bị loại thì xem toàn cảnh.
 - Khung cảnh 2.5D đóng gói thành tệp `boom-….js` riêng, chỉ ai chơi game này mới tải. Hình khối dựng bằng code, không có tệp ảnh.
 - Game này giữ máy chủ thức suốt trận. Gói miễn phí của Cloudflare có hạn mức mỗi ngày, dùng chung với các game khác.
 

@@ -29,7 +29,22 @@ const ITEMS = {
 const DROPS = { it: ["Ít", 0.22], vua: ["Vừa", 0.36], nhieu: ["Nhiều", 0.52] };
 const ROUND_SECONDS = [60, 90, 120, 180];
 const MAX_ROUNDS = 7;
-const BOOM_DEFAULTS = { rounds: 3, roundSec: 120, drop: "vua", open: true };
+/** Cỡ bản đồ: tới 6 người, từ 7 người (luôn là số lẻ), bao nhiêu phần trăm ô có gạch, và chỉ số cộng thêm lúc xuất phát để bàn rộng không bị loãng. */
+const SIZES = { vua: ["Vừa", [13, 11], [17, 13], 72, {}], rong: ["Rộng", [17, 13], [21, 15], 62, { speed: 1 }], lon: ["Khổng lồ", [21, 15], [25, 17], 54, { speed: 1, fire: 1, bomb: 1 }] };
+/**
+ * Các bản đồ. wall(c, r, d, e, mx, my): ô này có tường cứng không; d và e là khoảng cách tới mép gần nhất nên bàn luôn đối xứng, mx và my là tâm bàn.
+ * Hàng và cột ngoài cùng luôn trống, tường chỉ đứng ở hàng lẻ, để chỗ xuất phát nào cũng thoáng. Hình vẽ ở ../ui/boom-map.js.
+ */
+const odd = (c, r) => c % 2 === 1 && r % 2 === 1;
+const MAPS = {
+  "san-thuong": { name: "Sân thượng", wall: odd },
+  "cho-noi": { name: "Chợ nổi", wall: (c, r, d, e, mx, my) => odd(c, r) && !(Math.abs(c - mx) <= 3 && Math.abs(r - my) <= 1) }, // bãi trống giữa chợ
+  "den-long": { name: "Phố đèn lồng", wall: (c, r, d) => r % 2 === 1 && d % 3 !== 0 }, // từng dãy nhà
+  "dong-que": { name: "Đồng quê", wall: (c, r, d, e) => odd(d, e) && (d + e) % 4 !== 0 }, // thoáng, ít chỗ nấp
+  "bai-bien": { name: "Bãi biển", wall: (c, r, d, e, mx) => odd(c, r) && (d < 4 || Math.abs(c - mx) < 2 || e === 1) }, // hai khoảng cát rộng
+};
+const RANDOM_MAP = "ngau-nhien"; // mỗi hiệp một bản đồ
+const BOOM_DEFAULTS = { rounds: 3, roundSec: 120, drop: "vua", size: "rong", map: RANDOM_MAP, open: true };
 const BOOM_TITLES = {
   hunter: { name: "Trùm phá hoại", say: (n) => `Hạ ${n} người` },
   digger: { name: "Thợ phá gạch", say: (n) => `Phá ${n} viên gạch` },
@@ -43,4 +58,4 @@ const SHIRTS = ["#1d7bff", "#ef4444", "#10b981", "#f59e0b", "#a855f7", "#ec4899"
 /** Hướng đi: 0 đứng yên, 1 lên, 2 phải, 3 xuống, 4 trái. */
 const DIR = [[0, 0], [0, -1], [1, 0], [0, 1], [-1, 0]];
 
-export { ALONE, BASE, BOOM_DEFAULTS, BOOM_TITLES, COUNT, DIR, DROPS, FLAME, FUSE, ITEMS, MAX_ROUNDS, MIN_BOOM, REST, ROUND_SECONDS, SAFE, SHIRTS, SLIDE, TICK, TOP, paceOf, sec };
+export { ALONE, BASE, BOOM_DEFAULTS, BOOM_TITLES, COUNT, DIR, DROPS, FLAME, FUSE, ITEMS, MAPS, MAX_ROUNDS, MIN_BOOM, RANDOM_MAP, REST, ROUND_SECONDS, SAFE, SHIRTS, SIZES, SLIDE, TICK, TOP, paceOf, sec };

@@ -5,7 +5,7 @@
  * Tọa độ tính theo ô: tâm ô (cột 3, hàng 5) là x = 3, y = 5. Ô số i = hàng * w + cột.
  */
 import { rnd, shuffle } from "./config.js";
-import { BASE, DIR, DROPS, FLAME, FUSE, ITEMS, SAFE, SLIDE, TOP, paceOf, sec } from "./boom-config.js";
+import { BASE, DIR, DROPS, FLAME, FUSE, ITEMS, MAPS, SAFE, SIZES, SLIDE, TOP, paceOf, sec } from "./boom-config.js";
 
 const FREE = 0; // ô trống
 const WALL = 1; // tường cứng
@@ -21,17 +21,19 @@ function spots(w, h) {
 }
 
 /** Dựng bàn cho các người chơi ids. */
-function arena(ids, { drop, roundSec }) {
-  const [w, h] = ids.length > 6 ? [17, 13] : [13, 11];
+function arena(ids, { drop, roundSec, size = "vua", map = "san-thuong" }) {
+  const [w, h] = SIZES[size][ids.length > 6 ? 2 : 1];
+  const [, , , full, gear] = SIZES[size];
+  const { wall } = MAPS[map];
   const at = spots(w, h).slice(0, ids.length);
   const far = (c, r) => Math.min(...at.map(([x, y]) => Math.abs(x - c) + Math.abs(y - r)));
   const grid = [];
   const bricks = [];
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
     const i = r * w + c;
-    grid[i] = c % 2 && r % 2 ? WALL : FREE;
+    grid[i] = wall(c, r, Math.min(c, w - 1 - c), Math.min(r, h - 1 - r), (w - 1) / 2, (h - 1) / 2) ? WALL : FREE;
     // Quanh chỗ xuất phát luôn trống, đủ để đặt quả đầu tiên rồi chạy.
-    if (!grid[i] && far(c, r) > 2 && rnd(100) < 72) { grid[i] = BRICK; bricks.push(i); }
+    if (!grid[i] && far(c, r) > 2 && rnd(100) < full) { grid[i] = BRICK; bricks.push(i); }
   }
   // Chia đồ đều cho các góc: mỗi góc lần lượt nhận một món, nên không ai xuất phát ở chỗ giàu hơn.
   const near = at.map(() => []);
@@ -47,8 +49,8 @@ function arena(ids, { drop, roundSec }) {
   }
   const order = shuffle(at.map((_, i) => i));
   return {
-    w, h, t: 0, left: sec(roundSec), grid, hide, items: {}, bombs: [], no: 0, fl: {},
-    ps: ids.map((id, i) => { const [x, y] = at[order[i]]; return { id, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0 }; }),
+    w, h, map, t: 0, left: sec(roundSec), grid, hide, items: {}, bombs: [], no: 0, fl: {},
+    ps: ids.map((id, i) => { const [x, y] = at[order[i]]; return { id, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, ...Object.fromEntries(Object.entries(gear).map(([k, n]) => [k, BASE[k] + n])), inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0 }; }),
   };
 }
 
@@ -230,6 +232,6 @@ const cm = (v) => Math.round(v * 1000);
 const line = (s, p) => [cm(p.x), cm(p.y), p.face, (p.alive ? 1 : 0) + (s.t < p.inv ? 2 : 0) + (p.d ? 4 : 0), p.ack, p.since];
 const bombLine = (s, b) => [b.n, cm(b.x), cm(b.y), s.ps.findIndex((p) => p.id === b.o), b.fuse, b.pass.map((id) => s.ps.findIndex((p) => p.id === id))];
 const pack = (s, e) => ({ t: s.t, l: s.left, p: s.ps.map((p) => line(s, p)), b: s.bombs.map((b) => bombLine(s, b)), e });
-const whole = (s) => ({ ...pack(s, []), w: s.w, h: s.h, g: s.grid.join(""), i: Object.entries(s.items).map(([i, k]) => [Number(i), k]), ids: s.ps.map((p) => p.id), c: s.ps.map((p) => STATS.map((x) => p[x])) });
+const whole = (s) => ({ ...pack(s, []), w: s.w, h: s.h, m: s.map, g: s.grid.join(""), i: Object.entries(s.items).map(([i, k]) => [Number(i), k]), ids: s.ps.map((p) => p.id), c: s.ps.map((p) => STATS.map((x) => p[x])) });
 
 export { BRICK, FREE, STATS, WALL, arena, bombAt, blocked, cell, cellOf, kickBomb, move, pack, putBomb, rays, step, steer, whole };
