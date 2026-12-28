@@ -43,17 +43,19 @@ e.send({ t: "LIVE", d: { k, b: 1 } });
 await a.until((x) => ticks(x).some((m) => m.e.some((y) => y[0] === "f")), 6000);
 const same = (f) => new Set(all.filter((x) => x !== c && x !== e).map((x) => JSON.stringify(ticks(x).flatMap((m) => m.e.filter((y) => y[0] === f))))).size === 1;
 ok(same("f") && same("g"), "mọi máy thấy cùng vụ nổ, cùng gạch vỡ");
-for (const x of [a, b]) x.send({ t: "LIVE", d: { k, b: 1 } });
-ok(await a.until((x) => x.v.phase === "SCORE", 8000), "chỉ còn một người thì hết hiệp ngay"); await nap(100);
+/** Đứng yên đặt bom hoài cho tới khi bị loại: đấu lẻ thì lần đầu còn tự thoát khỏi bóng. */
+const boomer = (list, key) => { const t = setInterval(() => list.forEach((x) => x.ws.readyState === 1 && x.send({ t: "LIVE", d: { k: key, b: 1 } })), 300); return () => clearInterval(t); };
+let stop = boomer([a, b], k);
+ok(await a.until((x) => ticks(x).some((m) => m.e.some((y) => y[0] === "t")), 6000), "dính lửa thì bị nhốt trong bóng");
+ok(await a.until((x) => x.v.phase === "SCORE", 25000), "chỉ còn một người thì hết hiệp ngay"); stop(); await nap(100);
 ok(all.every((x) => x.v.show?.by === d.id && x.v.show.why === "last") && a.v.players.find((p) => p.id === d.id).rounds === 1, "mọi máy cùng thấy một người thắng hiệp");
 const idle = ticks(a).length; await nap(1000); ok(ticks(a).length === idle, "nghỉ giữa hiệp thì máy chủ không gõ nhịp");
 ok(await e.until((x) => x.v.phase === "FIGHT" && x.v.no === 2, 12000) && live(e).findLast((m) => m.all).all.ids.length === 4, "hiệp sau người tới trễ được đấu");
 
 /* Bấm quá nhanh, rời giữa trận, hết ván */
 const k2 = `${a.v.rid}|2`; for (let i = 0; i < 400; i++) b.ws.readyState === 1 && b.ws.send(JSON.stringify({ t: "LIVE", d: { k: k2, i: [i + 1, i % 5, 0] } })); await nap(500); ok(b.ws.readyState > 1, "gửi dồn dập thì bị ngắt");
-for (const x of [d, e]) x.send({ t: "LIVE", d: { k: k2, b: 1 } });
-b.connect(); await nap(600); b.send({ t: "LIVE", d: { k: k2, b: 1 } });
-ok(await a.until((x) => x.v.phase === "END_GAME", 15000), "đủ số hiệp thì tổng kết");
+b.connect(); await nap(600); stop = boomer([b, d, e], k2);
+ok(await a.until((x) => x.v.phase === "END_GAME", 35000), "đủ số hiệp thì tổng kết"); stop();
 const top = a.v.players.filter((p) => p.won); ok(top.length === 2 && top.every((p) => p.rounds === 1 && p.gain > 0) && [a, d].every((x) => top.some((p) => p.id === x.id)) && a.v.end.titles, `hai người cùng thắng một hiệp thì đồng hạng nhất`);
 a.act("START"); ok(await a.until((x) => x.v.phase === "COUNT" && x.v.gid === 2), "chơi ván mới ngay được");
 all.forEach((x) => x.ws.close());

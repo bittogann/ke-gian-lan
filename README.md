@@ -134,6 +134,10 @@ Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` 
 - **Chỉnh độ khó, vật phẩm, thời gian nổ, tốc độ:** mọi con số ở `src/game/boom-config.js`. `DROPS` là tỉ lệ gạch có đồ, `ITEMS` là tỉ lệ từng món, `TOP` là mức tối đa.
 - Máy chủ tính 20 nhịp mỗi giây và là nơi duy nhất quyết định bom nổ lúc nào, trúng ai. Máy người chơi chỉ cho nhân vật của mình đi trước bằng cùng hàm `move()`, nên sửa cách đi thì sửa ở `boom-luat.js`, đừng viết riêng ở giao diện.
 - **Số người:** tối đa 4 (`MAX_BOOM`, và `SEATS` trong `config.js`). Phòng đang đông hơn thì không đổi sang game này được. **Đội 2 đấu 2** (`settings.mode`) cần đủ 4 người, thiếu thì thêm bot. Lửa của đồng đội không gây hại, lửa của chính mình thì có. Hết giờ thì đội còn nhiều người hơn thắng, bằng nhau thì xét số lần hạ đối thủ.
+- **Bong bóng:** dính lửa thì bị nhốt `TRAP` giây. Đồng đội chạm vào thì cứu, đối thủ chạm vào thì loại. Đấu lẻ mỗi hiệp tự thoát được một lần. Phần này ở cuối `step()` trong `boom-luat.js`.
+- **Giờ tử thần:** `DEATH` giây cuối tường lửa khép vào, giờ từng vòng ở `BURN`. Luôn chừa lại khoảng giữa bàn đi thông nhau.
+- **Người bị loại** ném bom từ ngoài vào, số liệu ở `GHOST`. Bom này chỉ nhốt tạm, không tự loại được ai và không tính điểm hạ.
+- **Đặc sản từng bản đồ:** luật ở `boom-dac-san.js`, câu chữ và độ dài ở `show` trong `MAPS`, hình vẽ ở `show()` trong `boom-canh.js`.
 - **Thêm bản đồ:** khai báo trong `MAPS` (`boom-config.js`) tên, bom, sáu vật phẩm và chỗ đặt vật cứng (`put`, chỉ xếp góc trên bên trái, ba góc kia tự đối xứng), rồi vẽ dưới cùng tên trong `src/ui/boom-map.js`: sàn, bốn loại gạch, vật cứng, bom, vật phẩm và cảnh chung quanh. Mọi bản đồ cùng cỡ `WIDE` x `TALL`. Ít loại vật, chừa đường trống thì dễ nhìn hơn. Chạy `node tests/boom.mjs` để chắc là không có ô nào bị bịt kín.
 - Bàn đấu to hơn màn hình thì máy quay đi theo người chơi, không để ô nào bé hơn `CELL` điểm ảnh (`boom-canh.js`). Người bị loại thì xem toàn cảnh.
 - Khung cảnh 2.5D đóng gói thành tệp `boom-….js` riêng, chỉ ai chơi game này mới tải. Hình khối dựng bằng code, không có tệp ảnh.

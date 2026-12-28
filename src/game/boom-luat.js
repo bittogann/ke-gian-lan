@@ -5,7 +5,8 @@
  * Tọa độ tính theo ô: tâm ô (cột 3, hàng 5) là x = 3, y = 5. Ô số i = hàng * w + cột.
  */
 import { rnd, shuffle } from "./config.js";
-import { BASE, DIR, DROPS, FLAME, FUSE, ITEMS, MAPS, SAFE, SLIDE, TALL, TOP, WIDE, paceOf, sec, things } from "./boom-config.js";
+import { BASE, BURN, DEATH, DIR, DROPS, FLAME, FUSE, GHOST, GRACE, ITEMS, MAPS, REACH, SAFE, SLIDE, TALL, TOP, TRAP, WIDE, paceOf, sec, things } from "./boom-config.js";
+import { DRIFT, FIRST, flowing, special } from "./boom-dac-san.js";
 
 const FREE = 0; // ô trống
 const WALL = 1; // tường cứng
@@ -32,7 +33,7 @@ function arena(ids, { drop, roundSec, map, teams = null }) {
   things(map).forEach((t) => { for (let r = t.r; r < t.r + t.h; r++) for (let c = t.c; c < t.c + t.w; c++) grid[r * w + c] = WALL; });
   // Đồ vỡ được: bốc thăm cho một góc rồi lật sang ba góc kia, nên bàn gọn mắt và công bằng. Quanh chỗ xuất phát luôn trống, đủ để đặt quả đầu tiên rồi chạy.
   const bricks = []; const room = [];
-  for (let r = 0; r <= h >> 1; r++) for (let c = 0; c <= w >> 1; c++) if (!grid[r * w + c] && gap(CORNERS, c, r) > 2) room.push([c, r]);
+  for (let r = 0; r <= h >> 1; r++) for (let c = 0; c <= w >> 1; c++) if (!grid[r * w + c] && gap(CORNERS, c, r) > 2 && !MAPS[map].lane?.includes(c)) room.push([c, r]);
   for (const [c, r] of shuffle(room).slice(0, Math.round((room.length * MAPS[map].full) / 100))) {
     for (const i of new Set([r * w + c, r * w + w - 1 - c, (h - 1 - r) * w + c, (h - 1 - r) * w + w - 1 - c])) { grid[i] = BRICK; bricks.push(i); }
   }
@@ -49,8 +50,8 @@ function arena(ids, { drop, roundSec, map, teams = null }) {
     if (i !== undefined) { hide[i] = bag(far(i % w, Math.floor(i / w)) > 4); n--; }
   }
   return {
-    w, h, map, t: 0, left: sec(roundSec), grid, hide, items: {}, bombs: [], no: 0, fl: {},
-    ps: ids.map((id, i) => { const [x, y] = at[i]; return { id, team: teams ? teams[i] : null, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0 }; }),
+    w, h, map, t: 0, left: sec(roundSec), grid, hide, items: {}, bombs: [], no: 0, fl: {}, rings: 0, sp: null, nx: FIRST, fly: [],
+    ps: ids.map((id, i) => { const [x, y] = at[i]; return { id, team: teams ? teams[i] : null, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0, trap: 0, soft: false, by: -1, caught: 0, used: false, gone: false, u: 0, ready: 0 }; }),
   };
 }
 /** Hai người khác nhau có cùng đội không. */
@@ -59,6 +60,42 @@ const mates = (p, q) => !!p && !!q && p !== q && p.team !== null && p.team === q
 const cell = (s, c, r) => (c < 0 || r < 0 || c >= s.w || r >= s.h ? WALL : s.grid[r * s.w + c]);
 const cellOf = (s, p) => Math.round(p.y) * s.w + Math.round(p.x);
 const bombAt = (s, c, r) => s.bombs.find((b) => Math.abs(b.x - c) < 0.95 && Math.abs(b.y - r) < 0.95);
+/** Ô i thuộc vòng thứ mấy tính từ mép, mép ngoài cùng là 0. */
+const ringOf = (s, i) => Math.min(i % s.w, s.w - 1 - (i % s.w), Math.floor(i / s.w), s.h - 1 - Math.floor(i / s.w));
+/** Còn left nhịp thì mấy vòng ngoài đã thành tường lửa. */
+const ringsAt = (left) => BURN.filter((b) => left <= b).length;
+/** Đang chạy nhảy được: còn sống và không bị nhốt trong bóng. */
+const free = (p) => p.alive && !p.trap;
+
+/* Người bị loại đi vòng quanh bàn. u: chỗ đứng, đếm theo ô từ góc trên bên trái, thuận chiều kim đồng hồ. */
+const lap = (s) => 2 * (s.w + s.h);
+/** Chỗ đứng u nằm ở đâu, và ném vào theo hướng nào. */
+function perch(s, u) {
+  const { w, h } = s; const v = ((u % lap(s)) + lap(s)) % lap(s);
+  const mid = (x, n) => Math.min(n - 1, Math.max(0, x - 0.5));
+  if (v < w) return { x: mid(v, w), y: -0.72, d: 3 };
+  if (v < w + h) return { x: w - 0.28, y: mid(v - w, h), d: 4 };
+  if (v < 2 * w + h) return { x: mid(2 * w + h - v, w), y: h - 0.28, d: 1 };
+  return { x: -0.72, y: mid(lap(s) - v, h), d: 2 };
+}
+/** Ném từ u xa far ô thì rơi vào ô nào: ô đó vướng thì lấy ô gần nhất trên đường ném, không còn ô nào thì -1. */
+function aim(s, u, far) {
+  const p = perch(s, u); const [dx, dy] = DIR[p.d];
+  const c = dx ? (dx > 0 ? -1 : s.w) : Math.round(p.x); const r = dy ? (dy > 0 ? -1 : s.h) : Math.round(p.y);
+  const ok = (k) => { const x = c + dx * k; const y = r + dy * k; return !cell(s, x, y) && !bombAt(s, x, y) && ringOf(s, y * s.w + x) >= ringsAt(s.left) && y * s.w + x; };
+  for (let gap = 0; gap <= GHOST.far; gap++) for (const k of [far + gap, far - gap]) if (k > 0 && k <= GHOST.far + 1) { const i = ok(k); if (i !== false) return i; }
+  return -1;
+}
+/** Người đã bị loại ném một quả bom vào bàn. Lửa của nó yếu, và không tính là hạ được ai. */
+function throwBomb(s, p, u, far) {
+  if (p.alive || p.gone || s.t < p.ready) return false;
+  const i = aim(s, u, far);
+  if (i < 0) return false;
+  p.u = u; p.ready = s.t + GHOST.wait;
+  s.fly.push({ i, at: s.t + GHOST.fly, o: p.id });
+  s.toss = [...(s.toss || []), ["h", s.ps.indexOf(p), Math.round(u * 100), i]];
+  return true;
+}
 /** Người p có bị chặn ở ô này không. Quả bom mình còn đang đứng lên thì chưa chặn. */
 function blocked(s, p, c, r) {
   if (cell(s, c, r)) return true;
@@ -116,7 +153,7 @@ function rays(s, b) {
 
 /** Đặt bom ở ô at mà máy người chơi thấy mình đang đứng, miễn là đúng sát chỗ họ đứng trên máy chủ; không thì ở ô đang đứng. */
 function putBomb(s, p, at = -1) {
-  if (!p?.alive) return false;
+  if (!p || !free(p)) return false;
   const near = at >= 0 && Math.abs(p.x - (at % s.w)) < LEFT && Math.abs(p.y - Math.floor(at / s.w)) < LEFT;
   const c = near ? at % s.w : Math.round(p.x); const r = near ? Math.floor(at / s.w) : Math.round(p.y);
   if (cell(s, c, r) || bombAt(s, c, r) || s.bombs.filter((b) => b.o === p.id).length >= p.bomb) return false;
@@ -125,7 +162,7 @@ function putBomb(s, p, at = -1) {
 }
 /** Đá quả bom ngay trước mặt, hoặc quả đang đứng lên. */
 function kickBomb(s, p) {
-  if (!p?.alive || !p.kick) return false;
+  if (!p || !free(p) || !p.kick) return false;
   const [dx, dy] = DIR[p.face];
   const c = Math.round(p.x); const r = Math.round(p.y);
   const b = [bombAt(s, c + dx, r + dy), bombAt(s, c, r)].find((x) => x && !x.v && open(s, x, p.face));
@@ -152,26 +189,44 @@ function apply(p, { n, d }) { p.d = d; p.ack = n; p.since = 0; p.next = null; }
 
 /**
  * Một nhịp. Thứ tự cố định: đi lại, bom trượt, bom nổ (cả chuỗi nổ trong cùng nhịp), gạch vỡ, người trúng lửa, nhặt đồ.
- * Mọi người trúng lửa trong cùng một nhịp cùng bị hạ, nên máy nào cũng thấy một kết quả. Trả về danh sách việc vừa xảy ra.
+ * Trúng lửa thì bị nhốt trong bóng: đồng đội chạm vào là ra, đối thủ chạm vào hoặc hết giờ là bị loại. Riêng tường lửa cuối hiệp thì loại ngay.
+ * Ai bị loại trong cùng một nhịp thì cùng bị loại, nên máy nào cũng thấy một kết quả. Trả về danh sách việc vừa xảy ra.
  */
 function step(s) {
-  const ev = [];
+  const ev = s.toss || [];
+  s.toss = null;
   s.t++;
   s.left--;
   for (const p of s.ps) {
     if (p.next && --p.next.wait < 0) apply(p, p.next);
     p.since++;
-    if (p.alive) move(s, p, p.d, paceOf(p.speed));
+    if (free(p)) move(s, p, p.d, paceOf(p.speed));
   }
+  special(s, ev);
+  // Bom ném từ ngoài vào vừa chạm đất.
+  s.fly = s.fly.filter((f) => {
+    if (s.t < f.at) return true;
+    const c = f.i % s.w; const r = Math.floor(f.i / s.w);
+    if (cell(s, c, r) || bombAt(s, c, r)) ev.push(["q", f.i]);
+    else s.bombs.push({ n: ++s.no, x: c, y: r, o: f.o, g: 1, fuse: FUSE, r: GHOST.fire, pi: false, v: 0, pass: s.ps.filter((q) => q.alive && Math.abs(q.x - c) < LEFT && Math.abs(q.y - r) < LEFT).map((q) => q.id) });
+    return false;
+  });
+  // Tường lửa khép thêm một vòng: thiêu gạch và đồ trong vòng đó.
+  for (; s.rings < ringsAt(s.left); s.rings++) for (let i = 0; i < s.grid.length; i++) if (ringOf(s, i) === s.rings) {
+    delete s.hide[i];
+    if (s.grid[i] === BRICK) { s.grid[i] = FREE; ev.push(["g", i]); }
+    if (s.items[i]) { delete s.items[i]; ev.push(["x", i]); }
+  }
+  const inferno = (x) => ringOf(s, cellOf(s, x)) < s.rings;
   for (const b of s.bombs) {
     b.fuse--;
     if (b.v) {
       const [dx, dy] = DIR[b.v];
       const a = dx ? "x" : "y"; const da = dx || dy;
-      let go = SLIDE;
+      let go = b.slow ? DRIFT : SLIDE;
       while (go > 1e-9 && b.v) {
         const past = (b[a] - Math.round(b[a])) * da;
-        if (past >= -1e-9 && !open(s, b, b.v)) { b[a] = Math.round(b[a]); b.v = 0; break; }
+        if (past >= -1e-9 && (!open(s, b, b.v) || (b.slow && past < 1e-6 && !flowing(s)))) { b[a] = Math.round(b[a]); b.v = 0; b.slow = 0; break; }
         const k = Math.min(go, past < -1e-9 ? -past : 1 - past);
         b[a] += da * k; go -= k;
         if (Math.abs(b[a] - Math.round(b[a])) < 1e-6) b[a] = Math.round(b[a]);
@@ -182,13 +237,13 @@ function step(s) {
   Object.keys(s.fl).forEach((i) => { if (s.fl[i].t <= s.t) delete s.fl[i]; });
 
   // Nổ. Bom nằm trong vùng lửa của quả khác thì nổ theo ngay trong nhịp này.
-  const queue = s.bombs.filter((b) => b.fuse <= 0 || s.fl[cellOf(s, b)]);
+  const queue = s.bombs.filter((b) => b.fuse <= 0 || s.fl[cellOf(s, b)] || inferno(b));
   const broken = new Map();
   const lit = {};
   for (let q = 0; q < queue.length; q++) {
     const b = queue[q];
     const { cells, bricks } = rays(s, b); // gạch chỉ biến mất sau khi cả chuỗi nổ xong, nên hai quả nổ cùng lúc cùng bị chặn
-    for (const i of cells) { (lit[i] = lit[i] || new Set()).add(b.o); for (const x of s.bombs) if (!queue.includes(x) && cellOf(s, x) === i) queue.push(x); }
+    for (const i of cells) { (lit[i] = lit[i] || new Set()).add(b.g ? `~${b.o}` : b.o); for (const x of s.bombs) if (!queue.includes(x) && cellOf(s, x) === i) queue.push(x); }
     bricks.forEach((i) => { if (!broken.has(i)) broken.set(i, b.o); });
     ev.push(["f", cells, b.n]);
   }
@@ -200,27 +255,52 @@ function step(s) {
       s.grid[i] = FREE;
       ev.push(["g", i]);
       const p = s.ps.find((x) => x.id === by); if (p) p.broke++;
-      if (s.hide[i]) { s.items[i] = s.hide[i]; delete s.hide[i]; ev.push(["i", i, s.items[i]]); }
+      if (s.hide[i] && ringOf(s, i) >= s.rings) { s.items[i] = s.hide[i]; delete s.hide[i]; ev.push(["i", i, s.items[i]]); }
     });
     // Nhớ lửa của những ai, vì lửa đồng đội không gây hại. Ô còn cháy từ trước thì cộng dồn.
     Object.entries(lit).forEach(([i, o]) => { s.fl[i] = { t: s.t + FLAME, o: [...new Set([...o, ...(s.fl[i]?.o || [])])] }; });
   }
+  /** Loại khỏi hiệp. how: 0 không ai cứu kịp, 1 bị đối thủ chạm vỡ bóng, 2 tường lửa. by: ai được tính là hạ, -1 là không ai. */
+  const fall = (k, by, how) => {
+    const p = s.ps[k];
+    Object.assign(p, { alive: false, trap: 0, d: 0, next: null, u: nearest(s, p), ready: s.t + GHOST.wait / 2 });
+    if (by === k) p.self++; else if (by >= 0) s.ps[by].kills++;
+    ev.push(["d", k, by, how]);
+  };
+  const out = []; // xét hết mọi người rồi mới loại, để cùng nhịp thì cùng chịu
   s.ps.forEach((p, k) => {
-    const f = p.alive && s.fl[cellOf(s, p)];
+    if (!p.alive) return;
+    if (inferno(p) && s.t >= p.inv) {
+      if (p.shield && !p.trap) { p.shield = 0; p.inv = s.t + SAFE; ev.push(["s", k], stat(p, k)); } else out.push([k, p.trap ? p.by : -1, 2]);
+      return;
+    }
+    if (p.trap) {
+      const by = (ok) => s.ps.findIndex((q) => q !== p && free(q) && Math.abs(q.x - p.x) < REACH && Math.abs(q.y - p.y) < REACH && ok(q));
+      const pal = by((q) => mates(p, q));
+      const foe = s.t >= p.caught + GRACE ? by((q) => !mates(p, q)) : -1;
+      if (pal >= 0) release(s, k, pal, ev);
+      else if (foe >= 0) out.push([k, foe, 1]);
+      else if (s.t >= p.trap) { if (slips(s, p)) { if (!p.soft) p.used = true; release(s, k, -1, ev); } else out.push([k, p.by, 0]); }
+      return;
+    }
+    const f = s.fl[cellOf(s, p)];
     if (!f || s.t < p.inv) return;
-    const from = f.o.map((id) => s.ps.find((x) => x.id === id)).filter((q) => !mates(p, q));
+    // Chủ của lửa: mã người chơi, có dấu ~ đứng trước là bom ném từ ngoài vào, rỗng là lửa của bản đồ.
+    const who = (o) => s.ps.find((x) => x.id === o.replace("~", ""));
+    const from = f.o.filter((o) => !mates(p, who(o)));
     if (!from.length) return;
     if (p.shield) { p.shield = 0; p.inv = s.t + SAFE; ev.push(["s", k], stat(p, k)); return; }
-    p.alive = false; p.d = 0;
-    const by = s.ps.indexOf(from.find((q) => q && q !== p) || from[0]); // trúng cả lửa của mình lẫn của đối thủ thì tính cho đối thủ
-    if (by === k) p.self++; else if (by >= 0) s.ps[by].kills++;
-    ev.push(["d", k, by]);
+    const own = from.filter((o) => o && o[0] !== "~").map(who).filter(Boolean);
+    const by = s.ps.indexOf(own.find((q) => q !== p) || own[0]); // trúng cả lửa của mình lẫn của đối thủ thì tính cho đối thủ
+    Object.assign(p, { trap: s.t + TRAP[p.team === null ? "le" : "doi"], caught: s.t, by, soft: from.every((o) => o[0] === "~"), d: 0, next: null });
+    ev.push(["t", k, by]);
   });
+  out.forEach((a) => fall(...a));
   for (const i of Object.keys(s.items)) {
     // Hai người cùng tới: ai gần tâm ô hơn thì được.
     const c = i % s.w; const r = Math.floor(i / s.w);
     const d = (p) => Math.abs(p.x - c) + Math.abs(p.y - r);
-    const p = s.ps.filter((x) => x.alive && cellOf(s, x) === Number(i)).sort((x, y) => d(x) - d(y))[0];
+    const p = s.ps.filter((x) => free(x) && cellOf(s, x) === Number(i)).sort((x, y) => d(x) - d(y))[0];
     if (!p) continue;
     const kind = s.items[i];
     p[kind] = Math.min(TOP[kind], p[kind] + 1); p.got++;
@@ -229,14 +309,25 @@ function step(s) {
   }
   return ev;
 }
+/** Hết giờ mà không ai chạm thì bóng này tự vỡ cho thoát, không bị loại: do bom ném từ ngoài vào, hoặc đấu lẻ lần đầu và chưa tới giờ tử thần. */
+const slips = (s, p) => p.soft || (p.team === null && !p.used && s.left > DEATH);
+/** Ra khỏi bóng. by: người cứu, -1 là tự thoát. */
+function release(s, k, by, ev) { Object.assign(s.ps[k], { trap: 0, soft: false, by: -1, inv: Math.max(s.ps[k].inv, s.t + SAFE) }); ev.push(["r", k, by]); }
+/** Vừa bị loại thì đứng ở chỗ ngoài bàn gần nhất. */
+function nearest(s, p) {
+  const { w, h } = s; const { x, y } = p;
+  return [[y, x + 0.5], [w - 1 - x, w + y + 0.5], [h - 1 - y, 2 * w + h - x - 0.5], [x, lap(s) - y - 0.5]].sort((a, b) => a[0] - b[0])[0][1];
+}
 const STATS = Object.keys(BASE);
 const stat = (p, k) => ["c", k, STATS.map((x) => p[x])];
 
 /* Gói gửi cho máy người chơi. Đồ còn giấu trong gạch không bao giờ được gửi đi. */
 const cm = (v) => Math.round(v * 1000);
-const line = (s, p) => [cm(p.x), cm(p.y), p.face, (p.alive ? 1 : 0) + (s.t < p.inv ? 2 : 0) + (p.d ? 4 : 0), p.ack, p.since];
+/** Hai số cuối chỉ có khi cần: đang bị nhốt thì [còn mấy nhịp, có tự thoát được không]; ở ngoài bàn thì [chỗ đứng, còn mấy nhịp mới được ném]. */
+const line = (s, p) => [cm(p.x), cm(p.y), p.face, (p.alive ? 1 : 0) + (s.t < p.inv ? 2 : 0) + (p.d ? 4 : 0) + (p.trap ? 8 : 0) + (!p.alive && !p.gone ? 16 : 0), p.ack, p.since,
+  ...(p.trap ? [p.trap - s.t, slips(s, p) ? 1 : 0] : !p.alive && !p.gone ? [Math.round(p.u * 100), Math.max(0, p.ready - s.t)] : [])];
 const bombLine = (s, b) => [b.n, cm(b.x), cm(b.y), s.ps.findIndex((p) => p.id === b.o), b.fuse, b.pass.map((id) => s.ps.findIndex((p) => p.id === id))];
 const pack = (s, e) => ({ t: s.t, l: s.left, p: s.ps.map((p) => line(s, p)), b: s.bombs.map((b) => bombLine(s, b)), e });
-const whole = (s) => ({ ...pack(s, []), w: s.w, h: s.h, m: s.map, g: s.grid.join(""), i: Object.entries(s.items).map(([i, k]) => [Number(i), k]), ids: s.ps.map((p) => p.id), tm: s.ps[0]?.team === null ? null : s.ps.map((p) => p.team), c: s.ps.map((p) => STATS.map((x) => p[x])) });
+const whole = (s) => ({ ...pack(s, []), w: s.w, h: s.h, m: s.map, sp: s.sp, g: s.grid.join(""), i: Object.entries(s.items).map(([i, k]) => [Number(i), k]), ids: s.ps.map((p) => p.id), tm: s.ps[0]?.team === null ? null : s.ps.map((p) => p.team), c: s.ps.map((p) => STATS.map((x) => p[x])) });
 
-export { BRICK, FREE, STATS, WALL, arena, bombAt, blocked, cell, cellOf, kickBomb, mates, move, pack, putBomb, rays, step, steer, whole };
+export { BRICK, FREE, STATS, WALL, aim, arena, bombAt, blocked, cell, cellOf, free, kickBomb, mates, lap, move, pack, perch, putBomb, rays, ringOf, ringsAt, step, steer, throwBomb, whole };

@@ -3,7 +3,7 @@
  *
  * Mỗi bản đồ: sky màu nền xa, shade màu bóng dưới chân, sun và air ánh sáng, rail màu bệ và lan can, bits màu mảnh vỡ,
  * tile vẽ một ô sàn, floor vẽ nét lớn đè lên cả sàn, bricks các loại đồ vỡ được, walls dựng từng vật cứng (gốc ở giữa vật, dưới sàn),
- * bomb quả bom, items sáu vật phẩm, around cảnh chung quanh, sea mặt nước hoặc mặt đất.
+ * bomb quả bom, show vật chỉ hiện lúc có đặc sản (nếu cần), items sáu vật phẩm, around cảnh chung quanh, sea mặt nước hoặc mặt đất.
  *
  * Giữ cho gọn mắt: sàn ít nét, mỗi bản đồ một vật lớn làm điểm nhấn, chung quanh chỉ vài vật đặt có chỗ chứ không rải kín.
  * Vật cứng luôn trông nặng, đồ vỡ được luôn nhỏ và nhẹ. Vật cao quá 1,6 ô sẽ che mất ô phía sau.
@@ -105,7 +105,12 @@ const dragon = {
 };
 
 /* ── Sài Gòn: ngã tư quanh chợ Bến Thành ── */
+/** Shipper đi xe máy, đầu xe hướng về trục z dương. */
+const shipper = () => at(0, 0, 0, 0, 1.15, [-0.42, 0.42].map((z) => [part(cyl(0.2, 0.2, 0.12, 16), "#20242e", [0, 0.2, z, 0, 0, Math.PI / 2]), part(cyl(0.09, 0.09, 0.14, 10), "#dfe6ee", [0, 0.2, z, 0, 0, Math.PI / 2], { bare: true })]),
+  part(box(0.26, 0.24, 0.8, 0.08), "#ef4444", [0, 0.42, 0]), part(box(0.24, 0.42, 0.12, 0.05), "#ef4444", [0, 0.6, 0.36, -0.3]), part(cyl(0.03, 0.03, 0.62, 6), "#20242e", [0, 0.84, 0.36, 0, 0, Math.PI / 2]), part(sph(0.08, 8), "#fff3b0", [0, 0.66, 0.46]),
+  part(cap(0.17, 0.24), "#22b365", [0, 0.84, -0.02]), [-1, 1].map((k) => part(cap(0.06, 0.24), "#22b365", [k * 0.22, 0.88, 0.16, 1.2])), part(sph(0.2, 12), "#fdc79b", [0, 1.18, 0.03]), part(dome(0.24, 1.6), "#22b365", [0, 1.2, 0, -0.1]), part(box(0.56, 0.5, 0.42, 0.05), "#22b365", [0, 0.8, -0.48]), part(box(0.58, 0.1, 0.44, 0.03), "#ffffff", [0, 0.86, -0.48], { bare: true }));
 const saigon = {
+  show: shipper,
   sky: "#5a86c9", shade: "#33415f", sun: ["#fff6e6", 2.45], air: ["#e8efff", 1.05], rail: ["#8b93a8", "#d8dde9"], bits: ["#ff5a5a", "#ffd84d"],
   tile(x, c, r, k, px) { square(x, (r + c) % 2 ? "#dfe3ea" : "#e8ebf1", px); },
   floor(x, w, h, px) {

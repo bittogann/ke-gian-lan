@@ -7,7 +7,8 @@
  */
 import * as THREE from "three";
 import { INK, geo, box, sph, cyl, cone, cap, tor, dome, patch, ext, star, tex, disc, line, toon, MATS, part, G, tidy, compile, solid } from "./boom-hinh.js";
-import { TALL, WIDE, things } from "../game/boom-config.js";
+import { BURN, TALL, WARN, WIDE, things } from "../game/boom-config.js";
+import { ringOf, ringsAt } from "../game/boom-luat.js";
 import { MAPS } from "./boom-map.js";
 
 const TILT = Math.sin(57.5 * (Math.PI / 180)); // máy quay nhìn chéo từ trên xuống
@@ -97,6 +98,19 @@ const chip = (c) => G(part(box(0.16, 0.13, 0.12, 0.03), c, [0, 0, 0]));
 /** Khối lửa: viền chung nằm dưới, ba lớp cam, vàng, trắng chồng lên nhau. */
 const puff = (g, color, order, ink) => { const c = tidy(g); return [...(ink ? [{ geo: c, mat: MATS.union, order: 1 }] : []), { geo: c, mat: new THREE.MeshBasicMaterial({ color }), order }]; };
 
+/** Bóng nhốt người: màng trong suốt, viền đen quay về phía máy quay, hai vệt sáng. */
+const LEAN = -57.5 * (Math.PI / 180);
+const bubble = () => [
+  { geo: new THREE.SphereGeometry(0.8, 20, 14), mat: new THREE.MeshBasicMaterial({ color: "#8fdcff", transparent: true, opacity: 0.4, depthWrite: false }), order: 5 },
+  ...compile(G(part(tor(0.8, 0.035), INK, [0, 0, 0, LEAN], { basic: true, bare: true }), part(sph(0.13, 10), "#ffffff", [-0.36, 0.62, 0.2, LEAN, 0, 0.7, [1, 0.6, 0.3]], { basic: true, bare: true }), part(sph(0.06, 8), "#ffffff", [-0.52, 0.42, 0.34], { basic: true, bare: true }))).map((p) => ({ ...p, order: 6 })),
+];
+/** Hình phẳng nằm sát sàn, dùng để báo trước. */
+const decal = (g, color, opacity = 0.6) => [{ geo: g, mat: new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }), order: 0 }];
+const square = () => new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2);
+const arrow = () => new THREE.ShapeGeometry(new THREE.Shape([[-0.3, -0.4], [0.1, -0.4], [0.45, 0], [0.1, 0.4], [-0.3, 0.4], [0.05, 0]].map((p) => new THREE.Vector2(...p)))).rotateX(-Math.PI / 2);
+const TURN = [0, Math.PI / 2, 0, -Math.PI / 2, Math.PI]; // mũi tên quay theo hướng 1 đến 4
+const WAY = [[0, 0], [0, -1], [1, 0], [0, 1], [-1, 0]];
+
 const hash = (i) => { let x = (i + 11) * 2654435761; x = (x ^ (x >>> 15)) * 2246822519; return ((x ^ (x >>> 13)) >>> 0) / 4294967296; };
 
 /** Mỗi ô dùng loại đồ vỡ nào: cân bốn góc như bàn đấu, và không giống ô bên trái hay ô phía trên. */
@@ -125,17 +139,21 @@ class BoomScene {
     const scene = this.scene = new THREE.Scene();
     const { w, h, grid } = world;
     const map = MAPS[world.map];
-    Object.assign(this, { w, h });
+    Object.assign(this, { w, h, world: world.map });
     this.gl.setClearColor(map.sky, 1);
     const parts = this.parts = this.parts || {
       spark: compile(spark()),
       red: puff(sph(1, 9), "#ff5a12", 2, true), tip: puff(cone(1, 2.1, 8), "#ff5a12", 2, true), gold: puff(sph(1, 8), "#ffb21a", 3), pale: puff(sph(1, 8), "#fff3b0", 4), smoke: puff(sph(1, 12), "#e9f2ff", 2, true),
       shade: [{ geo: new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: "#12305f", transparent: true, opacity: 0.38, depthWrite: false }), order: 0 }],
+      bubble: bubble(), hot: decal(square(), "#ff2d1a"), sprout: decal(square(), "#fff04a"), ember: decal(square(), "#7a1206", 0.82), arrow: decal(arrow(), "#ffffff", 0.7),
+      spot: [...decal(new THREE.RingGeometry(0.3, 0.44, 28).rotateX(-Math.PI / 2), "#ffffff", 0.95), ...decal(new THREE.CircleGeometry(0.14, 16).rotateX(-Math.PI / 2), "#ffffff", 0.95)],
+      crest: puff(sph(1, 12), "#3fc3e8", 2, true),
       ring: [{ geo: new THREE.RingGeometry(0.82, 1, 28).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: "#ffcf2e", transparent: true, opacity: 0.95, depthWrite: false }), order: 0 }],
     };
     // Đồ vỡ được, bom, vật phẩm và mảnh vỡ của bản đồ này.
     const kit = this.kits[world.map] = this.kits[world.map] || {
       bricks: map.bricks().map((g) => compile(g)), bomb: compile(map.bomb()), bits: map.bits.map((c) => compile(chip(c))),
+      show: map.show && compile(map.show()),
       items: Object.fromEntries(Object.entries(map.items()).map(([k, g]) => [k, compile(g)])),
     };
     parts.shade[0].mat.color.set(map.shade);
@@ -144,7 +162,8 @@ class BoomScene {
       bricks: kit.bricks.map((p) => new Pool(scene, p, n, { cast: true, receive: true })),
       bomb: new Pool(scene, kit.bomb, 80), hot: new Pool(scene, kit.bomb.map((p) => (p.mat === MATS.toon ? { ...p, mat: this.hotMat = this.hotMat || toon({ vertexColors: true, emissive: "#c0261a" }) } : p)), 80), spark: new Pool(scene, parts.spark, 80), bit: new Pool(scene, kit.bits[0], 90), bit2: new Pool(scene, kit.bits[1], 60),
       items: Object.fromEntries(Object.entries(kit.items).map(([k, p]) => [k, new Pool(scene, p, 60)])),
-      red: new Pool(scene, parts.red, n * 5), tip: new Pool(scene, parts.tip, 200), gold: new Pool(scene, parts.gold, n * 4), pale: new Pool(scene, parts.pale, n), smoke: new Pool(scene, parts.smoke, 60),
+      red: new Pool(scene, parts.red, n * 5), tip: new Pool(scene, parts.tip, 200), gold: new Pool(scene, parts.gold, n * 4), pale: new Pool(scene, parts.pale, n), smoke: new Pool(scene, parts.smoke, 120), crest: new Pool(scene, parts.crest, 40),
+      bubble: new Pool(scene, parts.bubble, 4), hot2: new Pool(scene, parts.hot, n), sprout: new Pool(scene, parts.sprout, 20), ember: new Pool(scene, parts.ember, n), arrow: new Pool(scene, parts.arrow, 60), spot: new Pool(scene, parts.spot, 6), ...(kit.show && { show: new Pool(scene, kit.show, 2) }),
       shade: new Pool(scene, parts.shade, 200), ring: new Pool(scene, parts.ring, 2),
     };
     this.floor(map);
@@ -155,6 +174,7 @@ class BoomScene {
     this.sun = sun;
     this.heroes = who.map((x) => { const o = hero(x); scene.add(o.root); o.turn = 0; o.walk = Math.random() * 6; o.fall = 0; return o; });
     this.blasts = []; this.bits = []; this.puffs = [];
+    this.rings = [...Array(n).keys()].map((i) => ringOf({ w, h }, i));
     this.kind = kinds(kit.bricks.length);
     this.blocks(grid);
     if (this.area) this.resize(...this.area);
@@ -234,8 +254,15 @@ class BoomScene {
     if (!this.scene) return;
     const { pools: P } = this; const T = (this.time += dt);
     this.look(f.ps.find((p) => p.me && p.alive) || null, dt);
-    const all = [P.bomb, P.hot, P.spark, P.bit, P.bit2, P.red, P.tip, P.gold, P.pale, P.smoke, P.shade, P.ring, ...Object.values(P.items)];
+    const { bricks, items, ...rest } = P; const all = [...Object.values(rest), ...Object.values(items)];
     all.forEach((p) => p.begin());
+    this.inferno(f.left ?? Infinity, T);
+    if (f.sp) this.show(f.sp, f.beat, T);
+    if (f.aim >= 0) P.spot.add(this.X(f.aim % this.w), 0.025, this.Z(Math.floor(f.aim / this.w)), 1 + Math.sin(T * 7) * 0.1);
+    f.fly?.forEach((b) => {
+      const x = this.X(b.i % this.w); const z = this.Z(Math.floor(b.i / this.w)); const x0 = this.X(b.from.x); const z0 = this.Z(b.from.y);
+      P.spot.add(x, 0.024, z, 0.9); P.bomb.add(x0 + (x - x0) * b.k, 0.9 * (1 - b.k) + Math.sin(b.k * Math.PI) * 2, z0 + (z - z0) * b.k, 0.95, 0, b.k * 6);
+    });
     f.items.forEach(([i, k]) => { const x = this.X(i % this.w); const z = this.Z(Math.floor(i / this.w)); P.items[k]?.add(x, 0.06 + Math.sin(T * 3.4 + i) * 0.05, z, 1); P.shade.add(x + 0.06, 0.012, z, 0.42); });
     f.bombs.forEach((b) => {
       const x = this.X(b.x); const z = this.Z(b.y);
@@ -246,7 +273,8 @@ class BoomScene {
     f.ps.forEach((p, i) => {
       const o = this.heroes[i];
       if (!o) return;
-      if (!p.alive) { o.fall += dt; if (o.fall > 0.9) { o.root.visible = false; return; } } else o.fall = 0;
+      if (!p.alive) { const was = o.fall; o.fall += dt; if (o.fall > 0.9) { if (p.out) this.outsider(o, p, T, dt, was <= 0.9); else o.root.visible = false; return; } } else o.fall = 0;
+      o.root.scale.setScalar(1.14);
       o.root.visible = p.alive ? !p.blink || Math.sin(T * 34) > -0.2 : true;
       o.root.position.set(this.X(p.x), 0, this.Z(p.y));
       const want = [0, Math.PI, Math.PI / 2, 0, -Math.PI / 2][p.face] * 0.82 + (p.face === 1 ? 0.35 : 0); // hơi quay về phía người xem để luôn thấy mặt
@@ -255,6 +283,11 @@ class BoomScene {
       const s = p.walk ? Math.sin(o.walk) : 0;
       o.l.rotation.x = s * 0.85; o.r.rotation.x = -s * 0.85; o.al.rotation.x = -s * 0.9; o.ar.rotation.x = s * 0.9;
       o.spin.rotation.set(-0.1, o.turn, 0); o.spin.position.y = p.walk ? Math.abs(Math.cos(o.walk)) * 0.05 : Math.sin(T * 2.6 + i) * 0.012;
+      if (p.trap) { // lơ lửng trong bóng, sắp hết giờ thì bóng rung mạnh
+        const late = p.trap.left < 30; const y = 0.62 + Math.sin(T * 3 + i) * 0.06; const k = 1 + Math.sin(T * (late ? 24 : 5) + i) * (late ? 0.07 : 0.03);
+        o.spin.position.y = y - 0.42; o.spin.rotation.z = Math.sin(T * 2.4 + i) * 0.28; o.al.rotation.x = Math.sin(T * 11) * 1.1 - 1.4; o.ar.rotation.x = -Math.sin(T * 11) * 1.1 - 1.4;
+        P.bubble.add(o.root.position.x, y + 0.24, o.root.position.z, [k, 2 - k, k]);
+      }
       if (!p.alive) { const k = Math.min(1, o.fall / 0.35); o.spin.rotation.set(-0.1 - k * 1.45, o.turn, 0); o.spin.position.y = Math.sin(k * Math.PI) * 0.5 + 0.12 * k; if (o.fall > 0.6) o.root.visible = Math.sin(T * 40) > 0; }
       P.shade.add(o.root.position.x + 0.05, 0.014, o.root.position.z, p.alive ? 0.36 : 0.5);
       if (p.me && p.alive) P.ring.add(o.root.position.x, 0.02, o.root.position.z, 0.46 + Math.sin(T * 5) * 0.02);
@@ -282,6 +315,48 @@ class BoomScene {
     if (++this.seen > 40) this.slow += dt > 0.03 ? 1 : -0.6;
     this.slow = Math.max(0, this.slow);
     if (this.slow > 40 && this.dpr > 0.9 && this.area) { this.dpr = Math.max(0.9, this.dpr * 0.8); this.slow = 0; this.seen = 0; this.resize(...this.area); }
+  }
+  /** Tường lửa: vòng đã cháy thì lửa ngập sàn, vòng sắp cháy thì nhấp nháy đỏ. */
+  inferno(left, T) {
+    const { pools: P, w } = this;
+    if (left > BURN[0] + WARN) return;
+    const on = ringsAt(left); const next = BURN[on] !== undefined && left <= BURN[on] + WARN ? on : -1;
+    P.hot2.meshes[0].material.opacity = 0.65 + Math.sin(T * 16) * 0.25;
+    this.rings.forEach((r, i) => {
+      if (r >= on && r !== next) return;
+      const x = this.X(i % w); const z = this.Z(Math.floor(i / w));
+      if (r === next) { P.hot2.add(x, 0.02, z); return; }
+      P.ember.add(x, 0.018, z, 1.07);
+      const front = r === on - 1; const s = front ? 1 : 0.62; const q = hash(i) * 6;
+      for (const k of front ? [0, 1] : [0]) { const a = q + k * 3.1; const h = 1.25 + Math.sin(T * 9 + q + k * 2) * 0.3; const X = x + (front ? Math.cos(a) * 0.22 : 0); const Z = z + (front ? Math.sin(a) * 0.16 : 0); P.red.add(X, 0.2 * s, Z, [0.3 * s, 0.34 * s * h, 0.3 * s]); P.tip.add(X, 0.5 * s * h, Z, [0.2 * s, 0.24 * s * h, 0.2 * s]); P.gold.add(X, 0.26 * s, Z + 0.13 * s, [0.17 * s, 0.24 * s * h, 0.17 * s]); }
+    });
+  }
+  /** Đặc sản của bản đồ. sp: { at, end, a } như ở boom-dac-san.js, beat: nhịp hiện tại. */
+  show({ at, end, a }, beat, T) {
+    const { pools: P, w, h, world } = this; const wait = at - beat; const k = Math.min(1, -wait / (end - at)); const blink = 0.7 + Math.sin(T * 14) * 0.25;
+    const put = (pool, i) => pool.add(this.X(i % w), 0.021, this.Z(Math.floor(i / w)));
+    if (wait > 0 && (world === "cau-rong" || world === "hoi-an")) {
+      P.hot2.meshes[0].material.opacity = blink; a.forEach((i) => put(P.hot2, i));
+      if (world === "hoi-an" && wait < 26) a.forEach((i) => P.bomb.add(this.X(i % w) + Math.sin(T * 3 + i) * 0.1, wait * 0.2, this.Z(Math.floor(i / w)), 1.1));
+    } else if (wait > 0 && world === "tay-bac") { P.sprout.meshes[0].material.opacity = blink; a.forEach((i) => put(P.sprout, i)); }
+    else if (world === "cuu-long") { // mũi tên trôi theo dòng nước
+      P.arrow.meshes[0].material.opacity = wait > 0 ? blink : 0.75; const [dx, dy] = WAY[a]; const go = wait > 0 ? 0 : T * 2.4;
+      for (let r = 1; r < h; r += 2) for (let c = 1 + (r % 4 === 1 ? 0 : 1.5); c < w; c += 3) P.arrow.add(this.X((((c + dx * go) % w) + w) % w - 0.5), 0.03, this.Z((((r + dy * go) % h) + h) % h - 0.5), 1, TURN[a]);
+    } else if (world === "ha-long") {
+      const side = a === 2 ? 1 : -1; const x = side * (-w / 2 - 1.2 + (wait > 0 ? 0.5 - Math.min(0.5, wait / 40) : k * (w + 2.4)));
+      const big = wait > 0 ? 0.5 + 0.3 * (1 - wait / WARN) : Math.min(1, (1 - k) * 8);
+      for (let r = 0; r < h; r++) { const z = this.Z(r); const y = Math.sin(T * 7 + r) * 0.08; P.crest.add(x, 0.25 * big, z, [0.62 * big, (0.72 + y) * big, 0.62]); P.smoke.add(x + side * 0.28 * big, (0.72 + y) * big, z, 0.3 * big); P.smoke.add(x - side * 0.5 * big, 0.12, z + 0.4, 0.2 * big); }
+    } else if (world === "sai-gon" && wait <= 0) [1, -1].forEach((s, i) => P.show.add(this.X(a[i] % w), Math.abs(Math.sin(T * 20)) * 0.05, s * (k * (h + 3) - h / 2 - 1.5), 1, s > 0 ? 0 : Math.PI));
+  }
+  /** Người đã bị loại, đứng trên lan can quanh bàn. */
+  outsider(o, p, T, dt, fresh) {
+    const { x, y, d } = p.out;
+    if (fresh) this.poof(x, y, 6);
+    const moved = Math.abs(o.root.position.x - this.X(x)) + Math.abs(o.root.position.z - this.Z(y)) > 0.004; if (moved) o.walk += dt * 13;
+    o.root.visible = true; o.root.scale.setScalar(d === 3 ? 0.85 : 0.92); o.root.position.set(this.X(x), d === 1 ? 0.27 : d === 3 ? -0.35 : 0.45, this.Z(y)); // mép trên thì ló nửa người sau lan can, để đầu không bị màn hình cắt mất
+    const s = moved ? Math.sin(o.walk) * 0.8 : 0; o.l.rotation.x = s; o.r.rotation.x = -s; o.al.rotation.x = -s; o.ar.rotation.x = s;
+    o.turn = [0, 0.35, 0.6, 0, -0.6][d]; o.spin.rotation.set(-0.1, o.turn, 0); o.spin.position.y = Math.abs(Math.sin(T * 4)) * 0.05;
+    if (p.me) this.pools.ring.add(o.root.position.x, o.root.position.y + 0.03, o.root.position.z, 0.42);
   }
   /** Bỏ thứ riêng của bàn cũ; hình khối dùng chung thì giữ lại cho hiệp sau. */
   clear() {

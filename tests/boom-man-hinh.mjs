@@ -50,12 +50,13 @@ const s3 = await state(h); ok(s3.p[ih][0] !== s2.p[ih][0] || s3.p[ih][1] !== s2.
 /* Bình tự nổ, Chủ thắng hiệp */
 await p.getByTestId("drop").dispatchEvent("pointerdown"); await nap(250); ok((await state(h)).b.length === 1, "bấm nút thì bom hiện trên máy kia");
 await nap(2350); await shot(h, "no"); ok(!/BÙM/i.test(await h.getByTestId("arena").innerText()), "bom nổ không hiện chữ BÙM");
-await h.getByTestId("round-result").waitFor(); await nap(1300); ok(/Bạn thắng hiệp 1/.test(await h.getByTestId("round-result").innerText()) && /Chủ thắng hiệp 1/.test(await p.getByTestId("round-result").innerText()), "cả hai máy hiện đúng người thắng hiệp");
+const doomed = async (id) => { for (let i = 0; i < 90 && !(await p.getByTestId(id).count()); i++) { await p.keyboard.press("Space"); await nap(300); } }; // đặt bom rồi đứng yên, lần đầu còn tự thoát khỏi bóng
+await doomed("round-result"); await h.getByTestId("round-result").waitFor(); await nap(1300); ok(/Bạn thắng hiệp 1/.test(await h.getByTestId("round-result").innerText()) && /Chủ thắng hiệp 1/.test(await p.getByTestId("round-result").innerText()), "cả hai máy hiện đúng người thắng hiệp");
 const card = await h.getByTestId("round-result").locator("> div").boundingBox(); ok(inside(card, 568, 320), "bảng kết quả hiệp vừa màn hình ngang nhỏ"); await shot(h, "ket-qua-hiep");
 await p.setViewportSize({ width: 844, height: 390 }); await nap(400); ok(await p.getByTestId("arena").getAttribute("data-lie") === "false" && inside(await box(p, "drop"), 844, 390), "mở khóa xoay rồi xoay máy: khung không bị xoay hai lần");
 await p.setViewportSize({ width: 390, height: 844 }); await nap(400); await p.getByRole("button", { name: "Cài đặt" }).last().click(); await nap(500); const sheet = await p.getByRole("dialog").boundingBox(); ok(inside(sheet, 390, 844) && sheet.height > sheet.width, "bảng cài đặt cũng nằm ngang theo"); await shot(p, "cai-dat"); await p.getByRole("button", { name: "Đóng" }).click();
 await p.waitForFunction(() => { const m = window.__in.findLast((y) => y.includes('"t":"STATE"')); const v = JSON.parse(m).v; return v.phase === "FIGHT" && v.round === 2; });
-await nap(400); await p.keyboard.press("Space"); await p.getByTestId("winner").waitFor();
+await nap(400); await doomed("winner"); await p.getByTestId("winner").waitFor();
 ok(/Chủ thắng!/.test(await p.getByTestId("winner").innerText()) && (await p.getByTestId("arena").count()) === 0, "hết ván thì tổng kết đúng người thắng"); ok(await p.evaluate(() => !document.querySelector(".kgl.lie")), "hết ván thì các màn khác trở lại màn dọc"); await shot(p, "tong-ket");
 await tap(h, "Phòng chờ"); await h.getByTestId("game").waitFor(); await tap(h, "Đổi game"); ok(await h.getByTestId("game-boom").getAttribute("aria-pressed") === "true", "về phòng chờ, đổi game được"); await shot(h, "chon-game");
 /* Chia đội */
@@ -65,6 +66,12 @@ await tap(h2, "Đội 2 đấu 2"); await p2.getByTestId("teams").waitFor(); awa
 const teamOf = (x, name) => x.evaluate((n) => [...document.querySelectorAll("[data-testid=teams] section")].findIndex((t) => t.innerText.includes(n)), name); const was = await teamOf(h2, "Bình"); await shot(h2, "chia-doi");
 await p2.getByTestId("teams").getByRole("button", { name: /^Bình/ }).click(); await h2.waitForFunction(([n, k]) => [...document.querySelectorAll("[data-testid=teams] section")].findIndex((t) => t.innerText.includes(n)) !== k, ["Bình", was]); ok(await h2.locator("[data-testid=teams] section").first().locator("button").count() === 2, "tự đổi đội được, bot nhường chỗ, hai đội vẫn đều"); await h2.setViewportSize({ width: 568, height: 320 });
 await tap(h2, "Bắt đầu"); for (const x of [h2, p2]) await x.locator("[data-testid=arena][data-state=ok]").waitFor(); await h2.getByTestId("my-team").waitFor(); ok(await h2.locator("[data-team] [data-who]").count() === 4 && await h2.locator("[data-team=\"0\"] [data-who]").count() === 2, "vào trận thấy rõ hai đội, biết mình ở đội nào"); await nap(3500); await shot(h2, "doi-ngang"); await shot(p2, "doi-doc");
+
+/* Bị nhốt, bị loại rồi ném bom từ ngoài vào */
+let stuck = false; for (let i = 0; i < 400 && !(await h2.getByTestId("outside").count()); i++) { if (await h2.getByTestId("stuck").count()) { if (!stuck) await shot(h2, "bi-nhot"); stuck = true; } else await h2.keyboard.press("Space"); await nap(150); }
+ok(stuck, "đứng trên bom của mình thì bị nhốt, có câu báo"); ok(await h2.getByTestId("outside").count() === 1 && await h2.getByRole("button", { name: "Ném bom vào bàn" }).count() === 1, "bị loại thì ra ngoài bàn, nút đổi thành ném bom");
+await h2.waitForFunction(() => document.querySelector("[data-testid=cool]").hidden); await h2.keyboard.down("ArrowRight"); await nap(400); await h2.keyboard.up("ArrowRight"); await h2.keyboard.press("Space"); await nap(500); await shot(h2, "ngoai-ban");
+await p2.waitForFunction(() => window.__in.some((m) => m.includes('["h",')), null, { timeout: 8000 }); ok(await h2.getByTestId("cool").evaluate((e) => !e.hidden), "ném được bom, máy kia nhận được, nút chuyển sang đếm giờ chờ");
 ok(!errors.length, "không có lỗi trên trang");
 await b.close();
 console.log(bad ? `HỎNG ${bad}` : "ĐẠT Đặt Boom trên trình duyệt");

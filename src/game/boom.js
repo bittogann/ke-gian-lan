@@ -6,13 +6,13 @@
  * Bàn đấu không nằm trong g, để mỗi nhịp không kéo theo việc phát và lưu cả ván. Nó đi đường nhanh: room.js gọi beat() mỗi TICK mili giây
  * rồi gửi thẳng gói trả về cho cả phòng; live() nhận phím bấm.
  */
-import { ALONE, BOOM_DEFAULTS, COUNT, DROPS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
-import { arena, kickBomb, pack, putBomb, step, steer, whole } from "./boom-luat.js";
+import { ALONE, BOOM_DEFAULTS, COUNT, DROPS, GHOST, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
+import { arena, free, kickBomb, lap, pack, putBomb, step, steer, throwBomb, whole } from "./boom-luat.js";
 import { drive } from "./boom-bot.js";
 import { rnd } from "./config.js";
 import { Table, titler } from "./table.js";
 
-const SCHEMA = "boom-2";
+const SCHEMA = "boom-3";
 const playing = (phase) => ["COUNT", "FIGHT", "SCORE"].includes(phase);
 const fresh = () => ({ inGame: true, isAlive: true, revealed: false, left: false, role: null, word: null, ready: false, hits: 0, gain: 0, won: false, pts: 0, rounds: 0, st: { kills: 0, broke: 0, got: 0, self: 0 } });
 
@@ -118,10 +118,18 @@ class BoomEngine extends Table {
     if (!live.some((p) => !this.find(p.id)?.bot)) s.left = Math.min(s.left, ALONE);
     return new Set(live.map((p) => p.team ?? p.id)).size < 2 || s.left <= 0; // đấu đội: còn đúng một đội
   }
-  /** Phím bấm: { k: khóa hiệp, i: [số thứ tự, hướng, đã giữ hướng cũ mấy nhịp] }, { k, b: ô + 1 } đặt bom, { k, q: 1 } đá bom. */
+  /** Phím bấm: { k: khóa hiệp, i: [số thứ tự, hướng, đã giữ hướng cũ mấy nhịp] }, { k, b: ô + 1 } đặt bom, { k, q: 1 } đá bom.
+   *  Đã bị loại thì { k, o: chỗ đứng ngoài bàn x 100 }, { k, h: [chỗ đứng x 100, xa mấy ô] } ném bom vào. */
   live(id, d) {
     const p = this.g.phase === "FIGHT" && d?.k === this.key() && this.s?.ps.find((x) => x.id === id);
-    if (!p?.alive) return null;
+    if (!p || p.gone) return null;
+    if (!p.alive) {
+      const at = (u) => Number.isInteger(u) && u >= 0 && u < lap(this.s) * 100;
+      if (at(d.o)) p.u = d.o / 100;
+      if (Array.isArray(d.h) && at(d.h[0]) && Number.isInteger(d.h[1]) && d.h[1] > 0 && d.h[1] <= GHOST.far) throwBomb(this.s, p, d.h[0] / 100, d.h[1]);
+      return null;
+    }
+    if (!free(p)) return null; // đang bị nhốt trong bóng
     if (Array.isArray(d.i) && d.i.every(Number.isInteger) && d.i[0] > (p.next?.n ?? p.ack) && d.i[1] >= 0 && d.i[1] < 5) steer(p, d.i[0], d.i[1], d.i[2] || 0);
     if (Number.isInteger(d.b) && d.b > 0) putBomb(this.s, p, d.b - 1);
     if (d.q) kickBomb(this.s, p);
@@ -178,8 +186,8 @@ class BoomEngine extends Table {
     const g = this.g;
     const { s } = this;
     const side = (p) => p.team ?? p.id;
-    const sides = [...new Set(s.ps.map(side))].map((k) => { const all = s.ps.filter((p) => side(p) === k); return { k, all, up: all.filter((p) => p.alive).length, kills: all.reduce((n, p) => n + p.kills, 0) }; });
-    const live = sides.filter((x) => x.up).sort((a, b) => b.up - a.up || b.kills - a.kills);
+    const sides = [...new Set(s.ps.map(side))].map((k) => { const all = s.ps.filter((p) => side(p) === k); return { k, all, in: all.some((p) => p.alive), up: all.filter(free).length, kills: all.reduce((n, p) => n + p.kills, 0) }; });
+    const live = sides.filter((x) => x.in).sort((a, b) => b.up - a.up || b.kills - a.kills);
     const win = live.length === 1 || (live.length > 1 && (live[0].up > live[1].up || live[0].kills > live[1].kills)) ? live[0] : null;
     s.ps.forEach((x) => {
       const p = this.find(x.id);
@@ -212,7 +220,7 @@ class BoomEngine extends Table {
     Object.assign(p, { isAlive: false, left: true });
     this.note(`${p.name} đã rời ván.`);
     const x = this.s?.ps.find((q) => q.id === p.id);
-    if (x) x.alive = false;
+    if (x) Object.assign(x, { alive: false, gone: true, trap: 0, d: 0, next: null });
     if (p.discAt === 1) this.keep((q) => q !== p);
     const rest = this.alive();
     if (rest.length < MIN_BOOM || (this.duo && new Set(rest.map((q) => q.team)).size < 2)) this.finish();
