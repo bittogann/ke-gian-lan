@@ -1,0 +1,137 @@
+/** Luật Đặt Boom: đi lại, đặt bom, lan nổ, nổ dây chuyền, sống chết, vật phẩm, hiệp và điểm. */
+import { BASE, FLAME, FUSE, ITEMS, TICK, TOP, paceOf } from "../src/game/boom-config.js";
+import { BRICK, WALL, arena, cellOf, kickBomb, move, putBomb, step, steer, whole } from "../src/game/boom-luat.js";
+import { openGame } from "../src/game/games.js";
+
+const must = (c, t) => { if (!c) throw new Error(t); };
+let now = 1e12;
+Date.now = () => now;
+/** Bàn trống, chỉ có tường cứng xen kẽ, người đứng ở các ô cho trước. */
+const field = (...at) => {
+  const s = arena(at.map((_, i) => `p${i}`), { drop: "vua", roundSec: 120 });
+  s.grid = s.grid.map((x) => (x === WALL ? WALL : 0)); s.hide = {}; s.w = 13; s.h = 11;
+  s.ps.forEach((p, i) => { [p.x, p.y] = at[i]; });
+  return s;
+};
+const run = (s, n) => { const e = []; for (let i = 0; i < n; i++) e.push(...step(s)); return e; };
+const set = (s, x, y, v) => { s.grid[y * s.w + x] = v; };
+const near = (a, b) => Math.abs(a - b) < 1e-3;
+
+const tests = {
+  "Vừa đặt bom thì bước ra được, bước ra hẳn thì không quay vào được"() {
+    const s = field([2, 0], [12, 10]); const p = s.ps[0];
+    must(putBomb(s, p), "không đặt được"); steer(p, 1, 2, 0); run(s, 12);
+    must(p.x > 3.5, `kẹt ở ${p.x}`); p.d = 4; run(s, 14); must(p.x >= 3, `chui lại vào ô có bom: ${p.x}`);
+  },
+  "Đang lững chừng trên quả bom mới đặt thì quay lại được"() {
+    const s = field([2, 0], [12, 10]); const p = s.ps[0];
+    putBomb(s, p); p.d = 2; run(s, 3); must(p.x > 2.3 && p.x < 2.9, "chưa ở giữa"); p.d = 4; run(s, 10); must(p.x < 2, `kẹt ${p.x}`);
+  },
+  "Người khác không đi xuyên bom"() {
+    const s = field([4, 0], [0, 0]); putBomb(s, s.ps[0]); s.ps[0].d = 2; s.ps[1].d = 2; run(s, 30); must(near(s.ps[1].x, 3), `đi tới ${s.ps[1].x}`);
+  },
+  "Rẽ khi còn lệch thì tự trượt vào lối đi, mọi tốc độ"() {
+    for (let speed = 0; speed <= TOP.speed; speed++) for (let off = -0.49; off < 0.5; off += 0.07) {
+      const s = field([4 + off, 2], [12, 10]); const p = s.ps[0]; p.speed = speed; p.d = 1; run(s, 20); must(p.x === 4 && p.y < 1, `tốc độ ${speed} lệch ${off}: ${p.x},${p.y}`);
+    }
+  },
+  "Đi ngẫu nhiên không bao giờ lọt vào tường"() {
+    const s = arena(["a", "b", "c", "d"], { drop: "vua", roundSec: 180 });
+    for (let i = 0; i < 40000; i++) for (const p of s.ps) {
+      if (Math.random() < 0.2) p.d = Math.floor(Math.random() * 5);
+      move(s, p, p.d, paceOf(5));
+      for (const x of [Math.floor(p.x + 1e-6), Math.ceil(p.x - 1e-6)]) for (const y of [Math.floor(p.y + 1e-6), Math.ceil(p.y - 1e-6)]) must(x >= 0 && y >= 0 && x < s.w && y < s.h && !s.grid[y * s.w + x], `lọt tường ở ${p.x},${p.y}`);
+      must(Number.isInteger(p.x) || Number.isInteger(p.y), "lệch cả hai chiều");
+    }
+  },
+  "Giới hạn số bom, mỗi ô một quả"() {
+    const s = field([2, 0], [12, 10]); const p = s.ps[0]; must(putBomb(s, p) && !putBomb(s, p), "hai quả một ô"); p.x = 6; must(!putBomb(s, p), "quá số bom"); p.bomb = 2; must(putBomb(s, p), "có hai bom mà không đặt được");
+  },
+  "Đếm ngược đúng giờ rồi nổ"() { const s = field([2, 0], [12, 10]); putBomb(s, s.ps[0]); s.ps[0].x = 12; must(!run(s, FUSE - 1).length && step(s).some((e) => e[0] === "f"), "sai giờ"); },
+  "Lửa dừng ở tường cứng, phá một viên gạch rồi dừng"() {
+    const s = field([4, 4], [12, 10]); const p = s.ps[0]; p.fire = 5; set(s, 6, 4, BRICK); set(s, 7, 4, BRICK); set(s, 4, 2, WALL); putBomb(s, p); [p.x, p.y] = [0, 0];
+    const e = run(s, FUSE); const f = e.find((x) => x[0] === "f")[1]; const has = (x, y) => f.includes(y * 13 + x);
+    must(has(5, 4) && has(6, 4) && !has(7, 4), "gạch"); must(has(4, 3) && !has(4, 2) && !has(4, 1), "tường"); must(has(0, 4) && has(4, 9) && !has(4, 10), "tầm"); must(s.grid[4 * 13 + 6] === 0 && s.grid[4 * 13 + 7] === BRICK, "phá sai");
+  },
+  "Xuyên gạch thì phá hết hàng gạch trong tầm"() { const s = field([4, 4], [12, 10]); const p = s.ps[0]; p.fire = 4; p.pierce = 1; set(s, 6, 4, BRICK); set(s, 7, 4, BRICK); putBomb(s, p); [p.x, p.y] = [0, 0]; run(s, FUSE); must(!s.grid[4 * 13 + 6] && !s.grid[4 * 13 + 7], "không xuyên"); },
+  "Nổ dây chuyền trong cùng một nhịp"() {
+    const s = field([2, 0], [4, 0], [6, 0], [12, 10]); putBomb(s, s.ps[0]); run(s, 20); putBomb(s, s.ps[1]); putBomb(s, s.ps[2]); s.ps.slice(0, 3).forEach((p, i) => { p.x = i * 2; p.y = 10; });
+    const e = run(s, FUSE - 20); must(e.filter((x) => x[0] === "f").length === 3 && !s.bombs.length, "không nổ chuỗi");
+  },
+  "Hai quả cùng nổ thì cùng bị một viên gạch chặn"() {
+    const s = field([2, 0], [6, 0], [12, 10]); s.ps[0].fire = s.ps[1].fire = 5; set(s, 4, 0, BRICK); putBomb(s, s.ps[0]); putBomb(s, s.ps[1]); s.ps[0].y = s.ps[1].y = 10;
+    const f = run(s, FUSE).filter((x) => x[0] === "f"); must(!f[0][1].includes(5) && !f[1][1].includes(3), "lửa lọt qua gạch vừa vỡ");
+  },
+  "Bom đặt vào lửa đang cháy thì nổ ngay"() { const s = field([2, 0], [4, 0], [12, 10]); putBomb(s, s.ps[0]); s.ps[0].y = 10; s.ps[1].y = 10; run(s, FUSE); s.ps[1].x = 4; s.ps[1].y = 0; s.ps[1].inv = 1e9; putBomb(s, s.ps[1]); must(step(s).some((e) => e[0] === "f"), "không nổ"); },
+  "Hai người cùng dính lửa thì cùng bị hạ trong một nhịp"() { const s = field([2, 0], [4, 0]); putBomb(s, s.ps[0]); s.ps[0].x = 1; s.ps[1].x = 3; const e = run(s, FUSE); must(e.filter((x) => x[0] === "d").length === 2, "lệch nhịp"); must(s.ps[0].kills === 1 && s.ps[0].self === 1, "tính sai người hạ"); },
+  "Lửa còn cháy thì bước vào vẫn chết, tắt rồi thì không"() {
+    for (const [wait, dead] of [[FLAME - 2, true], [FLAME + 1, false]]) { const s = field([2, 0], [12, 10]); putBomb(s, s.ps[0]); s.ps[0].y = 10; run(s, FUSE + wait); s.ps[0].x = 3; s.ps[0].y = 0; step(s); must(s.ps[0].alive !== dead, `chờ ${wait}`); }
+  },
+  "Áo giáp đỡ đúng một lần"() { const s = field([2, 0], [12, 10]); const p = s.ps[0]; p.shield = 1; putBomb(s, p); run(s, FUSE + FLAME); must(p.alive && !p.shield, "giáp"); s.t += 100; putBomb(s, p); run(s, FUSE); must(!p.alive, "bất tử"); },
+  "Đá bom: trượt tới khi gặp vật cản, không trượt đè lên người"() {
+    const s = field([2, 0], [9, 0]); const p = s.ps[0]; must(!kickBomb(s, p), "chưa có đồ đã đá được"); p.kick = 1; putBomb(s, p); p.x = 1; p.face = 2; must(kickBomb(s, p), "không đá được"); run(s, 25); must(near(s.bombs[0].x, 8), `dừng ở ${s.bombs[0].x}`);
+    must(s.ps.every((q) => Math.abs(q.x - s.bombs[0].x) >= 0.95), "đè lên người");
+  },
+  "Nhặt đồ: cộng chỉ số, không quá mức tối đa; lửa đốt đồ trên sàn"() {
+    const s = field([2, 0], [12, 10]); const p = s.ps[0]; for (let i = 0; i < 9; i++) { s.items[2] = "bomb"; step(s); } must(p.bomb === TOP.bomb, "quá mức");
+    s.items[4] = "fire"; putBomb(s, p); p.y = 10; run(s, FUSE); must(!s.items[4], "đồ không cháy");
+  },
+  "Đồ rơi từ gạch không bị chính quả bom đó đốt"() { const s = field([2, 0], [12, 10]); set(s, 3, 0, BRICK); s.hide[3] = "speed"; putBomb(s, s.ps[0]); s.ps[0].y = 10; run(s, FUSE); must(s.items[3] === "speed", "mất đồ"); },
+  "Bản đồ công bằng: chỗ xuất phát thoáng, đồ chia đều, đồ mạnh ở xa, không lộ đồ giấu"() {
+    for (let n = 2; n <= 12; n++) for (let k = 0; k < 40; k++) {
+      const s = arena(Array.from({ length: n }, (_, i) => `p${i}`), { drop: "vua", roundSec: 60 });
+      must(new Set(s.ps.map((p) => cellOf(s, p))).size === n, `${n} người trùng chỗ`);
+      s.ps.forEach((p) => { must(!s.grid[cellOf(s, p)], `${n} người: xuất phát trong tường`); const out = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([x, y]) => { const c = p.x + x; const r = p.y + y; return c >= 0 && r >= 0 && c < s.w && r < s.h && !s.grid[r * s.w + c]; }); must(out.length >= 2, "bí chỗ xuất phát"); });
+      Object.entries(s.hide).forEach(([i, kind]) => { must(s.grid[i] === BRICK, "đồ ngoài gạch"); if (ITEMS[kind].rare) must(s.ps.every((p) => Math.abs(p.x - (i % s.w)) + Math.abs(p.y - Math.floor(i / s.w)) > 4), "đồ mạnh quá gần"); });
+      must(!JSON.stringify(whole(s)).includes("pierce") && !JSON.stringify(whole(s)).includes("hide"), "lộ đồ giấu");
+    }
+  },
+  "Mạng nhanh chậm không đều: giữ đúng số nhịp máy kia đã đi"() {
+    const s = field([2, 0], [12, 10]); const p = s.ps[0]; steer(p, 1, 2, 0); run(s, 5); steer(p, 2, 0, 7); run(s, 6); must(p.ack === 2 && near(p.x, 2 + 7 * paceOf(0)), `đi ${(p.x - 2) / paceOf(0)} nhịp`);
+  },
+  "Một ván trọn: hiệp, điểm, người thắng, về phòng chờ"() {
+    const g = openGame("boom", null, "ABCDE"); ["An", "Bình", "Cường"].forEach((name) => g.addPlayer({ name })); const [a, b, c] = g.g.players;
+    g.act(b.id, "START"); must(g.g.phase === "LOBBY", "người thường mở được ván"); g.act(a.id, "SETTINGS", { rounds: 2 }); g.act(a.id, "START"); must(g.g.phase === "COUNT" && g.picture().all.ids.length === 3, "chưa đếm ngược"); must(!g.live(a.id, { k: g.key(), b: 1 }) && !g.s.bombs.length, "đếm ngược đã đặt bom");
+    for (let r = 1; r <= 2; r++) {
+      now += 3001; g.tick(now); must(g.g.phase === "FIGHT" && g.pace() === TICK, "chưa đấu"); for (let i = 0; i < 40; i++) { now += TICK; g.beat(now); }
+      must(g.s.t === 40, `chạy ${g.s.t} nhịp`); for (const x of g.s.ps) if (x.id !== a.id) x.alive = false; g.s.ps.find((x) => x.id === a.id).kills = 1; now += TICK; g.beat(now); must(g.g.phase === "SCORE" && g.g.show.by === a.id && g.pace() === 0, "không chốt hiệp"); now += 5001; g.tick(now);
+    }
+    must(g.g.phase === "END_GAME" && a.won && a.gain === 2 && b.gain === 0 && a.pts === 202, `điểm ${a.pts} ${a.gain}`); g.act(a.id, "LOBBY"); must(g.g.phase === "LOBBY" && !g.s && c.score === 0, "không về phòng chờ");
+  },
+  "Cùng chết là hòa, không ai được điểm hiệp"() { const g = openGame("boom", null, "ABCDE"); ["An", "Bình"].forEach((name) => g.addPlayer({ name })); g.act(g.g.players[0].id, "START"); now += 3001; g.tick(now); g.s.ps.forEach((p) => { p.alive = false; }); now += TICK; g.beat(now); must(g.g.show.by === null && g.g.show.why === "none" && g.g.players.every((p) => !p.rounds), "có người thắng"); },
+  "Hết giờ: ai hạ nhiều hơn thì thắng, bằng nhau thì hòa"() { for (const [k, win] of [[1, true], [0, false]]) { const g = openGame("boom", null, "ABCDE"); ["An", "Bình"].forEach((name) => g.addPlayer({ name })); g.act(g.g.players[0].id, "START"); now += 3001; g.tick(now); g.s.left = 1; g.s.ps[0].kills = k; now += TICK; g.beat(now); must(!!g.g.show.by === win && g.g.show.why === "time", "sai"); } },
+  "Lưu giữa trận rồi mở lại thì đấu tiếp; mất bàn đấu thì đấu lại hiệp đó"() {
+    const g = openGame("boom", null, "ABCDE"); ["An", "Bình"].forEach((name) => g.addPlayer({ name })); g.act(g.g.players[0].id, "START"); now += 3001; g.tick(now); for (let i = 0; i < 30; i++) { now += TICK; g.beat(now); } const [x, y] = structuredClone([g.save(), g.saveInk()]);
+    const f = openGame("boom", x, "ABCDE"); f.loadInk(y); f.woke(); now += 9000; f.beat(now); must(f.s.t === 31, `nhảy tới nhịp ${f.s.t}`); const h = openGame("boom", x, "ABCDE"); h.loadInk(null); h.woke(); must(h.g.phase === "COUNT" && h.g.round === 1 && h.s, "kẹt");
+  },
+  "Rời giữa trận: còn một người thì hết ván; vào giữa trận thì đấu từ hiệp sau"() {
+    const g = openGame("boom", null, "ABCDE"); ["An", "Bình"].forEach((name) => g.addPlayer({ name })); g.act(g.g.players[0].id, "START"); now += 3001; g.tick(now); const c = g.addPlayer({ name: "Cường" }); must(!c.inGame && g.s.ps.length === 2, "vào ngang trận"); g.s.ps[0].alive = false; now += TICK; g.beat(now); now += 5001; g.tick(now); must(c.inGame && g.s.ps.length === 3, "hiệp sau không được đấu");
+    g.leave(g.g.players[1].id); must(g.g.phase !== "END_GAME", "còn hai người mà đã hết"); g.leave(c.id); must(g.g.phase === "END_GAME", "còn một người mà chưa hết");
+  },
+  "Đổi game giữ người, bot và điểm"() { let g = openGame("wolf", null, "ABCDE"); g.addPlayer({ name: "An" }); g.act(g.g.players[0].id, "BOTS", 3); g.g.players[0].score = 5; const old = structuredClone(g.g); g = openGame("boom", { schema: 0, g: old }, "ABCDE"); must(g.g.players.length === 4 && g.g.players[0].score === 5 && g.g.settings.rounds === 3, "mất"); },
+};
+
+/** Nhiều ván toàn bot: không kẹt, ai cũng chơi ra trò. */
+function bots(games) {
+  const sum = { rounds: 0, secs: 0, time: 0, draw: 0, self: 0, kills: 0, broke: 0, got: 0, maxMs: 0, ms: 0, beats: 0 };
+  for (let k = 0; k < games; k++) {
+    const g = openGame("boom", null, "ABCDE"); g.addPlayer({ name: "Chủ" }); g.act(g.g.players[0].id, "BOTS", 1 + (k % 11)); g.g.players[0].bot = { s: 0, key: "", todo: [], says: [], mem: {} }; g.g.players[0].host = true; const chu = g.g.players[0].id;
+    g.people = () => [g.g.players[0]];
+    g.act(chu, "START");
+    for (let i = 0; i < 20000 && g.g.phase !== "END_GAME"; i++) {
+      now += TICK;
+      if (g.g.phase === "FIGHT") { const t = performance.now(); g.judge = () => g.s.ps.filter((p) => p.alive).length < 2 || g.s.left <= 0; const { s } = g; g.beat(now); const d = performance.now() - t; sum.ms += d; sum.beats++; sum.maxMs = Math.max(sum.maxMs, d); if (g.g.phase === "SCORE") { sum.rounds++; sum.secs += s.t / 20; if (g.g.show.why === "time") sum.time++; if (!g.g.show.by) sum.draw++; } } else g.tick(now);
+    }
+    must(g.g.phase === "END_GAME", `ván ${k} kẹt ở ${g.g.phase}`);
+    g.g.players.forEach((p) => { sum.self += p.st.self; sum.kills += p.st.kills; sum.broke += p.st.broke; sum.got += p.st.got; });
+  }
+  console.log(`  ${games} ván bot: ${sum.rounds} hiệp, trung bình ${(sum.secs / sum.rounds).toFixed(0)} giây, hết giờ ${sum.time}, hòa ${sum.draw}, hạ ${sum.kills}, tự hủy ${sum.self}, gạch ${sum.broke}, đồ ${sum.got}, mỗi nhịp ${(sum.ms / sum.beats).toFixed(3)} ms`);
+  // Ít ván thì may rủi quá lớn, chỉ xét khi chạy nhiều ván.
+  if (games >= 60) { must(sum.kills > sum.self, "bot tự hủy nhiều hơn hạ người"); must(sum.time < sum.rounds * 0.6, "bot nhát, toàn hết giờ"); }
+}
+let bad = 0;
+for (const [name, f] of Object.entries(tests)) try { f(); console.log("  ĐẠT ", name); } catch (e) { bad++; console.log("  HỎNG", name, "-", e.message, e.stack.split("\n")[2]); }
+try { bots(Number(process.env.VAN) || 33); } catch (e) { bad++; console.log("  HỎNG bot -", e.message); }
+void BASE;
+console.log(bad ? `HỎNG ${bad}` : "ĐẠT luật Đặt Boom");
+process.exit(bad ? 1 : 0);

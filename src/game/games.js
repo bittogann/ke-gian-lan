@@ -2,8 +2,9 @@
 import { GameEngine } from "./engine.js";
 import { WolfEngine } from "./wolf.js";
 import { DrawEngine } from "./draw.js";
+import { BoomEngine } from "./boom.js";
 
-const GAMES = { spy: GameEngine, wolf: WolfEngine, draw: DrawEngine };
+const GAMES = { spy: GameEngine, wolf: WolfEngine, draw: DrawEngine, boom: BoomEngine };
 /** Phòng mở từ trước khi có nhiều game thì không ghi tên game: đó là Gián Điệp. */
 const gameOf = (name) => (typeof name === "string" && Object.hasOwn(GAMES, name) ? name : "spy");
 

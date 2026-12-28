@@ -1,9 +1,9 @@
 /*
  * KẺ GIAN LẬN: "Ai đang nói dối giữa chúng ta?"
- * Khung ứng dụng (màn hình chính, chọn game, phòng, tài khoản, quản trị) và các màn hình của Gián Điệp. Ma Sói ở MaSoi.jsx, Họa Sĩ Tay Mơ ở HoaSi.jsx.
+ * Khung ứng dụng (màn hình chính, chọn game, phòng, tài khoản, quản trị) và các màn hình của Gián Điệp. Ma Sói ở MaSoi.jsx, Họa Sĩ Tay Mơ ở HoaSi.jsx, Đặt Boom ở DatBoom.jsx.
  * Chỉ đọc "view" công khai và từ khóa của chính mình do máy chủ gửi về.
  *   Đồ dùng chung    chung.jsx, hình các vai Ma Sói vai.jsx
- *   Luật chơi        ../game/engine.js, ../game/wolf.js, ../game/draw.js (chạy trên máy chủ)
+ *   Luật chơi        ../game/engine.js, ../game/wolf.js, ../game/draw.js, ../game/boom.js (chạy trên máy chủ)
  *   AI tạo từ khóa   ../game/ai.js (chạy trên máy chủ; hết lượt miễn phí thì chạy trên máy chủ phòng với key riêng của họ)
  *   Nền online       ../online/ (thêm tính năng thì không cần đụng tới)
  */
@@ -27,6 +27,8 @@ import { WolfGame, WolfRules, WolfSetup } from "./MaSoi.jsx";
 import { FAST } from "../game/draw-config.js";
 import { DrawGame, DrawRules, DrawScene, DrawSetup } from "./HoaSi.jsx";
 import { Ink } from "./bang-ve.js";
+import { BoomGame, BoomRules, BoomScene, BoomSetup, loadBoom } from "./DatBoom.jsx";
+import { Boom } from "./boom-may.js";
 import { WolfScene } from "./vai.jsx";
 import { Voice } from "./giong.js";
 import { Replay, ReplayButton } from "./xem-lai.jsx";
@@ -42,6 +44,7 @@ const GAMES = {
   spy: { name: "Gián Điệp", from: 3, about: "Ai đang cầm từ khóa khác cả bàn?", Art: Hero, bg: "#0A56C2" },
   wolf: { name: "Ma Sói", from: 5, about: "Đêm Sói cắn, ngày cả làng truy tìm.", Art: WolfScene, bg: "#141C4A" },
   draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Vẽ cho cả phòng đoán, hoặc thi vẽ chấm sao.", Art: DrawScene, bg: "#0B7A55" },
+  boom: { name: "Đặt Boom", from: 2, about: "Đặt bom, né lửa, ai trụ lại cuối cùng thì thắng.", Art: BoomScene, bg: "#1D6FD6" },
 };
 const gameName = (view) => GAMES[view?.game]?.name || GAMES.spy.name;
 
@@ -108,17 +111,17 @@ function Rules({ game, onClose }) {
   return (
     <Sheet title="Cách chơi" onClose={onClose}>
       <div className="mb-4"><Segment label="Game" value={at} options={Object.entries(GAMES).map(([key, g]) => [key, g.name])} onChange={setAt} /></div>
-      {at === "wolf" ? <WolfRules /> : at === "draw" ? <DrawRules /> : <SpyRules />}
+      {at === "wolf" ? <WolfRules /> : at === "draw" ? <DrawRules /> : at === "boom" ? <BoomRules /> : <SpyRules />}
     </Sheet>
   );
 }
 
 /** Chọn game: lúc tạo phòng, hoặc đổi trong phòng chờ. */
 const GamePicker = ({ now, solo, onPick }) => (
-  <div className="flex-1 flex flex-col justify-center gap-5">
+  <div className="flex-1 flex flex-col justify-center gap-4">
     {Object.entries(GAMES).filter(([key]) => !solo || !KITS[key].noBots).map(([key, { name, from, about, Art, bg }]) => (
       <button key={key} type="button" data-testid={`game-${key}`} aria-pressed={now ? now === key : undefined} onClick={() => { Sound.unlock(); Sound.tap(); onPick(key); }} className={`sticker mx-1 rounded-3xl overflow-hidden text-left active:scale-[.98] transition-transform`} style={{ background: bg }}>
-        <Art className="block w-full h-[clamp(60px,calc(33dvh_-_125px),176px)]" />
+        <Art className="block w-full h-[clamp(52px,calc(25dvh_-_112px),176px)]" />
         <span className="block bg-[#DCEBFC] text-[#0B0B0F] px-4 py-2.5 border-t-[3px] border-[#0B0B0F]">
           <span className="flex items-baseline justify-between gap-2"><b className="comic text-[30px] leading-tight">{name}</b><b className="text-[14px] whitespace-nowrap">{now === key ? "Đang chọn" : solo ? "" : `Từ ${from} người`}</b></span>
           <span className="block text-[15px] font-medium leading-snug">{about}</span>
@@ -558,7 +561,7 @@ const SpySetup = {
   },
 };
 
-const KITS = { spy: SpySetup, wolf: WolfSetup, draw: DrawSetup };
+const KITS = { spy: SpySetup, wolf: WolfSetup, draw: DrawSetup, boom: BoomSetup };
 
 /** Chat phòng chờ: dải nhỏ ở đáy luôn hiện hai tin mới nhất, chạm vào thì mở khung đầy đủ. */
 function LobbyChat({ view, me, ctl }) {
@@ -1184,6 +1187,47 @@ function AdminLogs() {
     )}</Pages>
   </>;
 }
+const usd = (n) => `${n.toLocaleString("vi-VN", { maximumFractionDigits: n < 0.1 ? 4 : 2 })} đô la`;
+/** Claude: đang chạy hay không, hôm nay tốn bao nhiêu, chọn loại, mức tiêu, bấm thử. Khóa chỉ đặt được trên Cloudflare, ở đây không xem được. */
+function AdminAi() {
+  const [ai, setAi] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [tried, setTried] = useState(null); // { text } hoặc { error } của lần bấm thử
+  const call = async (what, method, path, body) => {
+    if (busy) return;
+    setBusy(what); setError("");
+    try { const r = await Cloud.call(method, path, body); setAi(r); if (what === "try") setTried(r); } catch (e) { setError(e.message); }
+    setBusy("");
+  };
+  useEffect(() => { call("load", "GET", "/admin/ai"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (body) => { setTried(null); call("set", "POST", "/admin/ai", body); };
+  if (!ai) return error ? <p className="text-center font-semibold text-[#FF8A8A] py-3" role="alert">{error}</p> : <Loader2 className="animate-spin mx-auto my-6 text-[#F59E0B]" aria-label="Đang tải" />;
+  const now = !ai.key ? ["Chưa có khóa Claude", "Game đang dùng AI miễn phí của Cloudflare. Muốn dùng Claude thì thêm Secret tên ANTHROPIC_API_KEY trong Cloudflare."]
+    : !ai.on ? ["Claude đang tắt", "Game đang dùng AI miễn phí của Cloudflare."]
+    : ai.last?.why ? ["Lần gọi Claude gần nhất bị lỗi", `${ai.last.why} Trong lúc đó game tự dùng AI miễn phí của Cloudflare.`]
+    : ["Claude đang bật", ai.last ? `Lần gọi gần nhất lúc ${when(ai.last.at)}, chạy tốt.` : "Chưa gọi lần nào. Bấm Thử Claude để kiểm tra."];
+  const good = ai.key && ai.on && !ai.last?.why;
+  return (
+    <div className="flex flex-col gap-4" data-testid="admin-ai">
+      <div className={CARD}>
+        <b className={`block text-lg ${good ? "text-[#34D399]" : "text-[#F59E0B]"}`} data-testid="ai-now">{now[0]}</b>
+        <p className="text-[14px] text-slate-300 break-words">{now[1]}</p>
+        {ai.key && <p className="mt-2 text-[15px]" data-testid="ai-used">Hôm nay đã dùng <b>{usd(ai.used)}</b> trên {usd(ai.limit)}</p>}
+      </div>
+      {ai.key && <>
+        <Switch id="ai-on" label="Dùng Claude" note="Tắt thì game dùng AI miễn phí của Cloudflare" on={ai.on} onChange={(on) => set({ on })} />
+        <div><b className="block mb-2">Loại Claude</b><Segment label="Loại Claude" value={ai.model} options={ai.models} onChange={(model) => set({ model })} />
+          <p className="mt-2 text-[13px] text-slate-300">Haiku rẻ nhất. Sonnet đắt hơn khoảng 20 lần, Opus khoảng 40 lần.</p></div>
+        <div><b className="block mb-2">Tiêu tối đa mỗi ngày (đô la)</b><Segment label="Tiêu tối đa mỗi ngày" value={ai.limit} options={ai.limits.map((n) => [n, n.toLocaleString("vi-VN")])} onChange={(limit) => set({ limit })} />
+          <p className="mt-2 text-[13px] text-slate-300">Hết mức này thì game dùng AI miễn phí tới 7 giờ sáng hôm sau.</p></div>
+        <Btn kind="ghost" disabled={!!busy} onClick={() => { setTried(null); call("try", "POST", "/admin/ai/try", {}); }}>{busy === "try" ? <Loader2 className="animate-spin" aria-label="Đang thử" /> : "Thử Claude"}</Btn>
+      </>}
+      {tried && <p role="status" className={`text-[15px] font-semibold break-words ${tried.error ? "text-[#FF8A8A]" : "text-[#34D399]"}`}>{tried.error || `Claude trả lời: ${tried.text}`}</p>}
+      {error && <p className="font-semibold text-[#FF8A8A]" role="alert">{error}</p>}
+    </div>
+  );
+}
 function Pages({ list, empty, children }) {
   return (
     <>
@@ -1199,8 +1243,8 @@ function Admin({ onClose }) {
     <div className="absolute inset-0 z-40 bg-[#090D16]" role="dialog" aria-label="Quản trị">
       <Screen top={<TopBar title="Quản trị" onBack={onClose} />}>
         <div className="flex flex-col gap-3 pb-4">
-          <Segment label="Mục" value={tab} options={[["flags", "Báo cáo"], ["resets", "Mật khẩu"], ["users", "Người chơi"], ["logs", "Nhật ký"]]} onChange={setTab} />
-          {tab === "flags" ? <AdminFlags /> : tab === "resets" ? <AdminResets /> : tab === "users" ? <AdminUsers /> : <AdminLogs />}
+          <Segment label="Mục" value={tab} options={[["flags", "Báo cáo"], ["resets", "Mật khẩu"], ["users", "Người chơi"], ["ai", "AI"], ["logs", "Nhật ký"]]} onChange={setTab} />
+          {tab === "flags" ? <AdminFlags /> : tab === "resets" ? <AdminResets /> : tab === "users" ? <AdminUsers /> : tab === "ai" ? <AdminAi /> : <AdminLogs />}
         </div>
       </Screen>
     </div>
@@ -1370,6 +1414,7 @@ export default function KeGianLan() {
   const [toast, setToast] = useState("");
 
   Ink.send = (d) => link.current?.live(d);
+  Boom.send = Ink.send;
   const setApiKey = (k) => { setApiKeyState(k); local.set("apiKey", k); };
   /* Người bị ẩn: chỉ ẩn trên máy này, tới khi đóng trang. */
   const [muted, setMuted] = useState(() => session.get("muted", []));
@@ -1475,7 +1520,7 @@ export default function KeGianLan() {
         },
         state: (v, mine) => { setSecret(mine); receive(v); setScreen("room"); },
         photo: (k, data) => { if (cleanPhoto(data)) { Photos.set(k, data); if (raw.current) receive(raw.current); } },
-        live: (d) => Ink.receive(d),
+        live: (d) => (raw.current?.game === "boom" ? Boom.receive(d) : Ink.receive(d)),
         score: (s) => {
           const before = tierOf(own.get("stats", null)?.points || 0);
           own.set("stats", { points: s.points, games: s.games, wins: s.wins });
@@ -1545,7 +1590,7 @@ export default function KeGianLan() {
     const page = window.KGL_BUILD;
     if (!build || !page || build === page || upgrade.busy || session.get("build") === build) return;
     const v = raw.current;
-    if ((v?.phase === "DISCUSSION" && v.order[v.turn] === link.current?.id) || (v?.drawer && v.drawer === link.current?.id && v.phase !== "SHOW")) return;
+    if ((v?.phase === "DISCUSSION" && v.order[v.turn] === link.current?.id) || (v?.drawer && v.drawer === link.current?.id && v.phase !== "SHOW") || v?.phase === "FIGHT") return;
     upgrade.busy = true;
     // Phòng có thể đang chạy nốt bản cũ, nên hỏi lại máy chủ xem bản nào mới nhất.
     const latest = await Cloud.call("GET", "/build").then((r) => r.build, () => "");
@@ -1646,11 +1691,11 @@ export default function KeGianLan() {
     };
   }, []);
   people.crown = isHost && phase === "LOBBY" ? (id) => ctl.act("CROWN", id) : null;
-  people.kick = isHost && view.game === "draw" && phase !== "LOBBY" ? (id) => ctl.kick(id) : null;
+  people.kick = isHost && (view.game === "draw" || view.game === "boom") && phase !== "LOBBY" ? (id) => ctl.kick(id) : null;
   ctl.keyError = keyError;
   ctl.start = async () => {
     if (!isHost || view.busy || thinking.current) return;
-    if (view.game === "wolf") { ctl.act("START"); return; }
+    if (view.game === "wolf" || view.game === "boom") { ctl.act("START"); return; }
     // Bình thường máy chủ tự nhờ AI. Chỉ khi hết lượt miễn phí và chủ phòng có key riêng thì mới dùng key đó.
     setKeyError("");
     if (!view.needKey || !detectKey(apiKey)) { ctl.act("THINK", hint.trim()); return; }
@@ -1673,6 +1718,9 @@ export default function KeGianLan() {
   // Chủ phòng tải lại trang giữa lúc AI đang nghĩ: bỏ lần đó để bấm lại được ngay.
   useEffect(() => { if (view?.busy && !view.thinking && isHost && !thinking.current) ctl.act("BUSY", {}); }, [view?.busy, isHost]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Khung cảnh của Đặt Boom là một tệp riêng: tải sẵn từ phòng chờ.
+  useEffect(() => { if (view?.game === "boom") loadBoom().catch(() => {}); }, [view?.game]);
+
   /* Âm thanh và rung theo diễn biến */
   const ended = phase === "END_GAME" ? `${view.rid}|${view.gid}` : "";
   const speaker = phase === "DISCUSSION" && view.game !== "wolf" ? view.order[view.turn] : null;
@@ -1689,7 +1737,7 @@ export default function KeGianLan() {
     else if (phase === "COMEBACK") Sound.alarm();
     else if (phase === "END_GAME") {
       const mine = view.players.find((p) => p.id === me);
-      if (!mine?.role || mine.won) Sound.win(); else Sound.lose();
+      if (mine?.won || (!mine?.role && view.game !== "boom")) Sound.win(); else Sound.lose();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phaseKey]);
@@ -1733,6 +1781,7 @@ export default function KeGianLan() {
   else if (!view) body = null;
   else if (phase === "LOBBY") body = <Lobby {...common} hint={hint} setHint={setHint} apiKey={apiKey} setApiKey={setApiKey} onFriends={() => online(() => setPals(true))} />;
   else if (view.game === "wolf") body = <WolfGame {...common} secret={secret} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
+  else if (view.game === "boom") body = <BoomGame {...common} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (view.game === "draw") body = <DrawGame {...common} secret={secret} own={view.needKey ? <OwnKey value={apiKey} onChange={setApiKey} /> : null} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (phase === "ROLE_REVEAL") body = <RoleReveal {...common} />;
   else if (phase === "DISCUSSION") body = <Discussion {...common} />;

@@ -409,6 +409,11 @@ const Sound = {
     else if (k === "clap") for (let i = 0; i < 5; i++) this.hiss(0.28 + i * 0.34, 0.07, 0.42, 1500);
     else if (k === "doubt") { this.tone(300, 0.1, 0.16, "triangle", 0.13, 280); this.tone(300, 0.34, 0.34, "triangle", 0.15, 520); }
   },
+  /* Đặt Boom */
+  boom(near = 1) { this.hiss(0, 0.45, 0.9 * near, 240); this.tone(130, 0, 0.42, "square", 0.26 * near, 34); this.tone(70, 0.02, 0.5, "sine", 0.3 * near, 30); },
+  drop() { this.tone(420, 0, 0.09, "triangle", 0.16, 190); },
+  pick() { this.tone(784, 0, 0.07, "triangle", 0.15); this.tone(1175, 0.06, 0.12, "triangle", 0.15); },
+  down() { this.tone(620, 0, 0.45, "triangle", 0.2, 110); },
   lose() { [440, 370, 311, 220].forEach((f, i) => this.tone(f, i * 0.16, 0.28, "sawtooth", 0.08)); },
 };
 const buzz = (p) => { if (!PREFS.buzz) return; try { navigator.vibrate?.(p); } catch { /* máy không rung được */ } };
@@ -1152,7 +1157,7 @@ function Ranking({ view, me, tap }) {
 
 const Segment = ({ label, value, options, onChange }) => (
   <div className="flex rounded-xl bg-slate-800 p-1" role="group" aria-label={label}>
-    {options.map(([k, text]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => { Sound.tap(); onChange(k); }} className={`flex-1 min-h-[40px] rounded-lg font-bold whitespace-nowrap ${options.length > 3 ? "px-1 text-[13px]" : options.length > 2 ? "px-2 text-[14px]" : "px-2"} ${value === k ? "bg-[#DCEBFC] text-[#0B0B0F]" : "text-slate-300"}`}>{text}</button>)}
+    {options.map(([k, text]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => { Sound.tap(); onChange(k); }} className={`${options.length > 4 ? "flex-auto" : "flex-1"} min-h-[40px] rounded-lg font-bold whitespace-nowrap ${options.length > 4 ? "px-0.5 text-[12px] min-[360px]:text-[13px]" : options.length > 3 ? "px-1 text-[13px]" : options.length > 2 ? "px-2 text-[14px]" : "px-2"} ${value === k ? "bg-[#DCEBFC] text-[#0B0B0F]" : "text-slate-300"}`}>{text}</button>)}
   </div>
 );
 
@@ -1185,7 +1190,7 @@ export {
   Medal, TierUp, TitleList, PersonSheet, TossRow, TossLayer, Coin,
   accountMode, readProfile,
   box, local, session, Seat, cleanUser, USER_OK, PASS_MIN, hex, hashPass, CLOUD, Cloud, Accounts, slot, own, PHOTO_FILE_MAX, PHOTO_SIDE, PHOTO_CHARS,
-  cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, MUSIC_SRC, GAME_TRACKS, trackUrl, PREFS, Music, Sound, buzz, SKIN, AVATARS, HAIR, MOUTH, HEAD,
+  cleanPhoto, Photos, shrinkPhoto, myPid, TIERS, tierOf, MUSIC_SRC, GAME_TRACKS, trackUrl, PREFS, Music, Sound, buzz, SKIN, AVATARS, faceIndex, HAIR, MOUTH, HEAD,
   Bust, Face, Hero, CSS, GLASS, FIELD, Btn, IconBtn, ROLE_NAME, OpenSettings, Gear, Screen, People, muteKey, PlayerActions, REPORT_REASONS, ReportSheet,
   Sheet, useCountdown, Ring, SecretCard, ROLE_LOOK, ROLE_TEXT, RoleTag, BotTag, Grid, Stepper, Alert, Switch, TopBar, PhaseBar, Spectate, Emote, EmoteRain, Chat,
   GhostForm, Ranking, Segment,

@@ -1,0 +1,58 @@
+/** Đặt Boom trên trình duyệt thật: phòng chờ, vào trận bằng cần điều khiển và bàn phím, cầm ngang và dọc, nối lại, kết quả hiệp, tổng kết. */
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { bad, errors, nap, ok, room, tap } from "./may.mjs";
+
+const url = process.env.KGL_URL;
+const shots = process.env.ANH; // thư mục để lưu ảnh chụp, bỏ trống thì không chụp
+const shot = (p, name) => (shots ? p.screenshot({ path: `${shots}/${name}.png` }) : null);
+// Vẽ 3D bằng phần mềm, vì máy thử không có card đồ họa.
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM || (process.platform === "linux" ? "/opt/pw-browsers/chromium" : undefined), args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const [h, p] = await room(b, url, ["Bình"], { game: "boom", width: 568, height: 320, store: { boom: { rounds: 2, roundSec: 60 } } });
+await p.setViewportSize({ width: 390, height: 844 });
+ok(await h.getByText("2 hiệp, mỗi hiệp 1:00").count() === 1, "nhớ cài đặt của lần trước");
+ok(await p.evaluate(() => !!window.KGL_BOOM || new Promise((r) => { setTimeout(() => r(!!window.KGL_BOOM), 2000); })), "khung cảnh được tải sẵn ở phòng chờ");
+ok(!readFileSync("public/index.html", "utf8").includes("WebGLRenderer"), "trang chính không kéo theo phần 3D");
+await tap(h, "Bắt đầu");
+for (const x of [h, p]) await x.locator("[data-testid=arena][data-state=ok]").waitFor();
+const state = (x) => x.evaluate(() => { const l = window.__in.filter((m) => m.includes('"t":"LIVE"')).map((m) => JSON.parse(m).d); const all = l.findLast((m) => m.all)?.all; const t = l.findLast((m) => m.p); return { ids: all?.ids, g: all?.g, w: all?.w, all: all?.p, p: t?.p, b: t?.b }; });
+const meOf = (x) => x.evaluate(() => { const w = window.__in.map((m) => (m.includes('"WELCOME"') ? JSON.parse(m) : null)).filter(Boolean).at(-1); return w.id; });
+const [idH, idP] = [await meOf(h), await meOf(p)];
+const fight = (x) => x.waitForFunction(() => { const m = window.__in.findLast((y) => y.includes('"t":"STATE"')); return m && JSON.parse(m).v.phase === "FIGHT"; });
+const box = async (x, id) => x.getByTestId(id).boundingBox();
+const inside = (r, w, hh) => r && r.x >= 0 && r.y >= 0 && r.x + r.width <= w && r.y + r.height <= hh;
+ok(inside(await box(h, "drop"), 568, 320) && inside(await box(h, "clock"), 568, 320), "cầm ngang trên máy nhỏ: nút bom và đồng hồ nằm trọn màn hình");
+ok(inside(await box(p, "drop"), 390, 844) && inside(await box(p, "clock"), 390, 844), "cầm dọc: nút bom và đồng hồ nằm trọn màn hình");
+await fight(h); await fight(p); await shot(h, "ngang"); await shot(p, "doc");
+
+/** Hướng nào đi được từ chỗ đang đứng. */
+const way = (s, i) => { const [x, y] = s.all[i].map((v) => v / 1000); return [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => { const c = x + dx; const r = y + dy; return c >= 0 && r >= 0 && c < s.w && r < s.g.length / s.w && s.g[r * s.w + c] === "0"; }); };
+const s0 = await state(p); const ip = s0.ids.indexOf(idP); const ih = s0.ids.indexOf(idH);
+const [dx, dy] = way(s0, ip); const z = await box(p, "stick"); const cx = z.x + z.width / 2; const cy = z.y + z.height / 2;
+await p.mouse.move(cx, cy); await p.mouse.down(); await p.mouse.move(cx + dx * 40, cy + dy * 40); await nap(700); await p.mouse.up(); await nap(300);
+const s1 = await state(p); ok(Math.abs(s1.p[ip][0] - s0.all[ip][0]) + Math.abs(s1.p[ip][1] - s0.all[ip][1]) > 900, "kéo cần điều khiển thì nhân vật chạy");
+ok(!(s1.p[ip][3] & 4), "buông tay thì đứng lại");
+const keyOf = ([x, y]) => (x ? (x > 0 ? "ArrowRight" : "ArrowLeft") : y > 0 ? "ArrowDown" : "ArrowUp");
+const key = keyOf(way(s1, ih)); await h.keyboard.down(key); await nap(500); await h.keyboard.up(key); await nap(300);
+const s2 = await state(h); ok(Math.abs(s2.p[ih][0] - s1.all[ih][0]) + Math.abs(s2.p[ih][1] - s1.all[ih][1]) > 700, "phím mũi tên chạy được");
+
+/* Mất mạng giữa trận */
+await h.evaluate(() => { window.__in = window.__in.filter((m) => !m.includes('"all"')); window.__ws.at(-1).close(); });
+await h.waitForFunction(() => window.__in.some((m) => m.includes('"all"'))); await nap(300);
+await h.keyboard.down(key === "ArrowRight" ? "ArrowLeft" : key === "ArrowLeft" ? "ArrowRight" : key === "ArrowUp" ? "ArrowDown" : "ArrowUp"); await nap(400);
+const s3 = await state(h); ok(s3.p[ih][0] !== s2.p[ih][0] || s3.p[ih][1] !== s2.p[ih][1], "nối lại rồi vẫn điều khiển được"); await h.keyboard.up("ArrowLeft"); for (const k of ["ArrowRight", "ArrowUp", "ArrowDown"]) await h.keyboard.up(k);
+
+/* Bình tự nổ, Chủ thắng hiệp */
+await p.getByTestId("drop").dispatchEvent("pointerdown"); await nap(250); ok((await state(h)).b.length === 1, "bấm nút thì bom hiện trên máy kia");
+await nap(2350); await shot(h, "no");
+await h.getByTestId("round-result").waitFor(); await nap(1300); ok(/Bạn thắng hiệp 1/.test(await h.getByTestId("round-result").innerText()) && /Chủ thắng hiệp 1/.test(await p.getByTestId("round-result").innerText()), "cả hai máy hiện đúng người thắng hiệp");
+const card = await h.getByTestId("round-result").locator("> div").boundingBox(); ok(inside(card, 568, 320), "bảng kết quả hiệp vừa màn hình ngang nhỏ"); await shot(h, "ket-qua-hiep");
+await h.setViewportSize({ width: 320, height: 568 }); await nap(300); ok(await h.getByTestId("arena").getAttribute("data-wide") === "false" && inside(await box(h, "drop"), 320, 568), "xoay máy giữa ván thì bố cục đổi theo");
+await p.waitForFunction(() => { const m = window.__in.findLast((y) => y.includes('"t":"STATE"')); const v = JSON.parse(m).v; return v.phase === "FIGHT" && v.round === 2; });
+await nap(400); await p.keyboard.press("Space"); await p.getByTestId("winner").waitFor();
+ok(/Chủ thắng!/.test(await p.getByTestId("winner").innerText()) && (await p.getByTestId("arena").count()) === 0, "hết ván thì tổng kết đúng người thắng"); await shot(p, "tong-ket");
+await tap(h, "Phòng chờ"); await h.getByTestId("game").waitFor(); await tap(h, "Đổi game"); ok(await h.getByTestId("game-boom").getAttribute("aria-pressed") === "true", "về phòng chờ, đổi game được"); await shot(h, "chon-game");
+ok(!errors.length, "không có lỗi trên trang");
+await b.close();
+console.log(bad ? `HỎNG ${bad}` : "ĐẠT Đặt Boom trên trình duyệt");
+process.exit(bad ? 1 : 0);

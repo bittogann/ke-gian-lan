@@ -36,9 +36,12 @@ try {
   const css = readFileSync(join(tmp, "out.css"), "utf8");
   const bundle = await esbuild.build({ entryPoints: ["src/ui/main.jsx"], bundle: true, minify: true, charset: "utf8", target: ["es2020", "safari15"], define: { "process.env.NODE_ENV": '"production"' }, write: false, logLevel: "warning" });
   const js = bundle.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
+  // Khung cảnh 2.5D của Đặt Boom để riêng một tệp, chỉ người chơi game đó mới tải.
+  const boom = (await esbuild.build({ entryPoints: ["src/ui/boom-canh.js"], bundle: true, minify: true, charset: "utf8", target: ["es2020", "safari15"], format: "iife", legalComments: "none", write: false, logLevel: "warning" })).outputFiles[0].text;
+  const boomFile = `boom-${createHash("sha256").update(boom).digest("hex").slice(0, 12)}.js`;
 
   // Mã bản game: đổi mỗi khi giao diện, luật chơi hoặc nền online đổi. Trang cũ thấy mã khác thì tự tải lại.
-  const hash = createHash("sha256").update(js).update(css);
+  const hash = createHash("sha256").update(js).update(css).update(boomFile);
   const tables = readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort().map((name) => [name, statements(readFileSync(join("migrations", name), "utf8"))]);
   tryTables(tables);
   hash.update(JSON.stringify(tables));
@@ -53,22 +56,25 @@ try {
 <link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Kẻ Gian Lận">` : ""}
 <style>${css}html,body{height:100%;margin:0;background:#090D16;overflow:hidden}</style></head>
-<body><div id="root"></div><script>window.KGL_MUSIC="nhac/mo-dau.mp3"${online ? `;window.KGL_API="/api";window.KGL_BUILD="${build}"` : ""}</script><script>${js}</script></body></html>`;
+<body><div id="root"></div><script>window.KGL_MUSIC="nhac/mo-dau.mp3";window.KGL_BOOM_SRC="${online ? "/" : ""}${boomFile}"${online ? `;window.KGL_API="/api";window.KGL_BUILD="${build}"` : ""}</script><script>${js}</script></body></html>`;
   rmSync("public", { recursive: true, force: true });
   mkdirSync("public/nhac", { recursive: true });
   cpSync("nhac", "public/nhac", { recursive: true });
   cpSync("icon", "public", { recursive: true }); // các tệp icon phải nằm ngay ngoài cùng, trình duyệt tự tìm ở đó
   writeFileSync("public/index.html", page(true));
+  writeFileSync(join("public", boomFile), boom);
   writeFileSync("public/_headers", `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Content-Security-Policy: frame-ancestors 'none'
 /nhac/*
   Cache-Control: public, max-age=604800
+/boom-*
+  Cache-Control: public, max-age=31536000, immutable
 `);
   // Bản chỉ để xem giao diện, không có máy chủ.
-  if (process.argv.includes("--xem")) { mkdirSync("xem", { recursive: true }); writeFileSync("xem/index.html", page(false)); cpSync("nhac", "xem/nhac", { recursive: true }); }
+  if (process.argv.includes("--xem")) { mkdirSync("xem", { recursive: true }); writeFileSync("xem/index.html", page(false)); writeFileSync(join("xem", boomFile), boom); cpSync("nhac", "xem/nhac", { recursive: true }); }
   console.log(`Đã đóng gói bản ${build}.`);
   // Trên Cloudflare: luật chơi hỏng thì dừng, bản đang chạy vẫn giữ nguyên.
-  if (process.env.WORKERS_CI) for (const t of ["luat", "ma-soi", "hoa-si"]) execFileSync(process.execPath, [`tests/${t}.mjs`], { stdio: "inherit" });
+  if (process.env.WORKERS_CI) for (const t of ["luat", "ma-soi", "hoa-si", "boom", "boom-mang"]) execFileSync(process.execPath, [`tests/${t}.mjs`], { stdio: "inherit" });
 } finally { rmSync(tmp, { recursive: true, force: true }); }

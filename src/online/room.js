@@ -8,6 +8,7 @@ import { gameOf, openGame, swapGame } from "../game/games.js";
 import { runJob } from "../game/jobs.js";
 import { BUILD } from "./build.js";
 import { markSeen } from "./friends.js";
+import { askClaude } from "./claude.js";
 import { award, count, forget, list, logError, profileOf } from "./data.js";
 
 const SWEEP_MS = 20e3; // bao lâu kiểm tra kết nối chết một lần
@@ -17,7 +18,8 @@ const LIST_MS = 5 * 60e3; // làm mới tin treo ở mục Tìm phòng
 const MAX_TEXT = 4000;
 const MAX_SOCKETS = 40;
 const LAZY_MS = 4000; // nét vẽ và lời nói gom lại chừng này rồi mới lưu một lần
-const BURST = 40; // số gói tối đa mỗi 5 giây từ một kết nối
+const BURST = 40; // số gói tối đa mỗi 5 giây từ một kết nối; game thời gian thực tự ghi con số lớn hơn
+const KEEP_MS = 10e3; // game thời gian thực: bao lâu lưu bàn đấu một lần
 
 const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 const seal = async (seat) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`seat|${seat}`)));
@@ -30,7 +32,7 @@ export class Room extends DurableObject {
     this.rate = new WeakMap();
     // Trả lời "ping" ngay cả khi phòng đang ngủ, không tốn thời gian chạy.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    ctx.blockConcurrencyWhile(async () => { await this.load(); this.game?.woke(); });
+    ctx.blockConcurrencyWhile(async () => { await this.load(); this.game?.woke(); this.run(); });
   }
 
   /* ── Lưu và khôi phục ── */
@@ -88,8 +90,11 @@ export class Room extends DurableObject {
     if (up) this.sockets().forEach((ws) => { if (ws.deserializeAttachment()?.id) send(ws, { t: "LIVE", d: up }); });
     this.publish();
     if (r.pending.length) this.ctx.waitUntil(this.settle());
+    this.run();
     await this.schedule();
   }
+  /** Chỉ dùng ở phòng đặc biệt tên "claude" (deskOf trong game/claude.js), nơi mọi câu hỏi Claude đi qua. */
+  claude(q) { return askClaude(this.env, q); }
   /** Làm một việc chậm mà luật chơi nhờ, trong lúc phòng vẫn nhận thao tác bình thường. */
   async work({ id, name, data }) {
     const host = this.game.g.players.find((p) => p.host)?.id;
@@ -118,9 +123,27 @@ export class Room extends DurableObject {
     if (r.back) send(ws, { t: "LIVE", d: r.back });
     this.later();
   }
+  /** Game thời gian thực: có trận thì gõ nhịp đều, hết trận hoặc không còn ai thì nghỉ để phòng được ngủ. */
+  run() {
+    const ms = this.r && !this.r.emptyAt ? this.game?.pace?.() || 0 : 0;
+    if (!ms) { clearInterval(this.loop); this.loop = 0; } else this.loop = this.loop || setInterval(() => this.beat(), ms);
+  }
+  async beat() {
+    if (!this.r || !this.game?.pace?.()) { this.run(); return; }
+    const now = Date.now();
+    let d = null;
+    await this.guard("tick", () => { d = this.game.beat(now); });
+    if (d) {
+      const text = JSON.stringify({ t: "LIVE", d });
+      this.sockets().forEach((ws) => { if (ws.deserializeAttachment()?.id) try { ws.send(text); } catch { /* kết nối đang đóng */ } });
+    }
+    if (this.game?.dirty) await this.commit();
+    else if (this.r && !(now - this.keptAt < KEEP_MS)) { this.keptAt = now; this.store(); }
+  }
   async destroy(why) {
     clearTimeout(this.lazy);
-    this.lazy = 0;
+    clearInterval(this.loop);
+    this.lazy = this.loop = 0;
     this.attend([]);
     const { code, pending } = this.r;
     this.r = null;
@@ -225,7 +248,7 @@ export class Room extends DurableObject {
     const hit = this.rate.get(ws);
     const slot = hit && now - hit.t < 5000 ? hit : { t: now, n: 0 };
     this.rate.set(ws, slot);
-    if (++slot.n > BURST || typeof raw !== "string" || raw.length > MAX_TEXT) { shut(ws, 4008, "flood"); await this.webSocketClose(ws); return; }
+    if (++slot.n > (this.game?.burst || BURST) || typeof raw !== "string" || raw.length > MAX_TEXT) { shut(ws, 4008, "flood"); await this.webSocketClose(ws); return; }
     let m = null;
     try { m = JSON.parse(raw); } catch { return; }
     if (!this.r || !m || typeof m !== "object") return;

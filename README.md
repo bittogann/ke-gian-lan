@@ -1,6 +1,6 @@
 # Kẻ Gian Lận
 
-Game tiệc tùng online tiếng Việt, gồm ba game: Gián Điệp, Ma Sói và Họa Sĩ Tay Mơ (vẽ và đoán). Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
+Game tiệc tùng online tiếng Việt, gồm bốn game: Gián Điệp, Ma Sói, Họa Sĩ Tay Mơ (vẽ và đoán) và Đặt Boom (đặt bom 2.5D). Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
 
 ## Cấu trúc: đổi tính năng thì sửa ở đâu
 
@@ -13,7 +13,7 @@ Game tiệc tùng online tiếng Việt, gồm ba game: Gián Điệp, Ma Sói v
 | `nhac/` | Nhạc | Thay hoặc thêm tệp mp3 |
 | `icon/` | Icon trên tab và màn hình điện thoại | Thay hình thì giữ nguyên tên và cỡ từng tệp. `icon-512-tron.png` cho máy Android cắt icon thành hình tròn. `manifest.webmanifest` cho game mở toàn màn hình khi thêm vào màn hình chính, hướng dẫn cài ở `src/ui/cai-game.jsx` |
 
-Ba game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
+Bốn game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 
 | | Luật | Màn hình |
 |---|---|---|
@@ -21,13 +21,14 @@ Ba game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 | Gián Điệp | `src/game/engine.js`, `config.js`, `ai.js` | `src/ui/KeGianLan.jsx` |
 | Ma Sói | `src/game/wolf.js`, `wolf-config.js` | `src/ui/MaSoi.jsx`, hình các vai ở `src/ui/vai.jsx` |
 | Họa Sĩ Tay Mơ | `src/game/draw.js`, `draw-config.js` | `src/ui/HoaSi.jsx`, bảng vẽ ở `src/ui/bang-ve.js` |
+| Đặt Boom | `src/game/boom.js`, bàn đấu `boom-luat.js`, bot `boom-bot.js`, số liệu `boom-config.js` | `src/ui/DatBoom.jsx`, cảnh 2.5D `src/ui/boom-canh.js`, đường mạng nhanh `src/ui/boom-may.js` |
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
 - **Thêm đồ trang trí** (mũ, kính, khung, hiệu ứng vào phòng) hoặc đổi giá: sửa `DECOR` (`src/game/trang-tri.js`), vẽ hình cùng tên trong `src/ui/trang-tri.jsx`. Món đã bán ra thì đừng đổi tên hay bỏ.
 - **Thêm nhiệm vụ ngày**, đổi xu điểm danh: `QUESTS`, `POOLS` và `STREAK` trong `src/game/nhiem-vu.js`. Tiến độ chỉ cộng khi hết ván, đừng hiện giữa ván vì sẽ lộ vai.
 - **Đổi tên game vẽ, màu, cỡ bút, điểm, thời gian:** tên ở `GAMES` (`KeGianLan.jsx`), còn lại ở đầu `draw-config.js`. Đừng đổi thứ tự màu, vì nét vẽ gửi đi bằng số thứ tự.
-- **Thêm game thứ tư:** viết một lớp kế thừa `Table`, viết cách chơi của bot (`BRAINS` trong `bot.js`, không có thì game đó tự ẩn nút bot), ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
+- **Thêm game nữa:** viết một lớp kế thừa `Table`, viết cách chơi của bot (`BRAINS` trong `bot.js`, không có thì game đó tự ẩn nút bot), ghi tên vào `src/game/games.js` và `GAMES` trong `KeGianLan.jsx`.
 
 Chat ở phòng chờ là danh sách riêng (`talk` trong `table.js`, `LobbyChat` trong `KeGianLan.jsx`): chỉ gửi đi lúc ở phòng chờ, giữ 60 tin gần nhất, mất khi phòng đóng.
 
@@ -87,9 +88,28 @@ Cần Node.js 22 trở lên.
     npx playwright-core install chromium   # một lần, để chạy bài thử bằng trình duyệt
     npm test           # khoảng 8 phút; máy Mac/Windows đặt biến CHROMIUM nếu trình duyệt nằm chỗ khác
 
-## AI tạo từ khóa
+## Claude
 
-Máy chủ dùng Workers AI của Cloudflare nên chủ phòng không cần key. Gói miễn phí có 10.000 đơn vị mỗi ngày, làm mới lúc 7 giờ sáng giờ Việt Nam. Hết lượt thì AI báo lỗi chứ không trừ tiền, và game báo cả phòng hẹn chơi lại sau 7 giờ sáng. Chủ phòng nào có key Groq hoặc Gemini thì bấm "Bạn có key AI riêng?" để chơi tiếp. Mỗi mạng và mỗi tài khoản dùng tối đa 30 ván miễn phí một ngày, đổi số này ở `DAILY` trong `src/game/jobs.js`.
+Có khóa Claude thì mọi việc cần AI (từ khóa Gián Điệp, từ để vẽ, bot) nhờ Claude trước. Chưa có khóa, hết tiền, hết mức trong ngày hoặc Claude lỗi thì game tự dùng AI miễn phí của Cloudflare như trước.
+
+**Lấy khóa và bật:**
+
+1. Mở https://platform.claude.com, đăng nhập hoặc tạo tài khoản.
+2. Mở https://platform.claude.com/spending/billing, bấm **Buy credits**, nạp ít nhất 5 đô la. Đừng bật auto-reload nếu không muốn bị tự trừ thêm tiền. Gói Claude Max, Ultra hoặc Team có tặng tiền API hằng tháng: nhận ở claude.ai, **Settings**, **Billing**, mục **API credits**.
+3. Mở https://platform.claude.com/spending/spend-limits, bấm **Set limit** ở **Monthly spend limit**, đặt ví dụ 10 đô la.
+4. Mở https://platform.claude.com/keys/api-keys, bấm **Create key** (nếu được hỏi cách kết nối thì chọn **Somewhere else**), đặt tên `ke-gian-lan`, **Scope** chọn một workspace, không chọn Organization. Chép khóa ngay, vì chỉ hiện một lần.
+5. Trong Cloudflare mở Worker `ke-gian-lan`, **Settings**, **Variables and Secrets**, **Add**, loại **Secret**, tên `ANTHROPIC_API_KEY`, dán khóa vào, bấm **Deploy**.
+6. Trong game mở **Cài đặt**, **Quản trị**, **AI**, bấm **Thử Claude**.
+
+Đừng gửi khóa cho ai, đừng đưa lên GitHub. Lỡ lộ thì xóa khóa đó trong Claude Console rồi tạo khóa mới.
+
+**Đổi loại Claude, mức tiêu mỗi ngày, tắt hẳn:** cũng ở **Quản trị**, **AI**. Mặc định là Haiku 5.5, tối đa 0,5 đô la mỗi ngày, tính từ 7 giờ sáng. Danh sách loại và giá nằm ở `CLAUDES` trong `src/game/claude.js`; Anthropic đổi giá thì sửa ở đó. Phần gọi Claude nằm ở `src/online/claude.js`. Mọi câu hỏi đi qua một phòng đặc biệt đặt ở Mỹ, vì phòng ở châu Á có khi nằm tại Hồng Kông, nơi Claude không phục vụ.
+
+Khi bot trò chuyện, vài tin chat gần nhất kèm tên người chơi được gửi cho AI để bot trả lời đúng ý. Có khóa Claude thì những tin đó gửi tới Anthropic.
+
+## AI miễn phí của Cloudflare
+
+Không có Claude thì máy chủ dùng Workers AI của Cloudflare, chủ phòng không cần key. Gói miễn phí có 10.000 đơn vị mỗi ngày, làm mới lúc 7 giờ sáng giờ Việt Nam. Hết lượt thì AI báo lỗi chứ không trừ tiền, và game báo cả phòng hẹn chơi lại sau 7 giờ sáng. Chủ phòng nào có key Groq hoặc Gemini thì bấm "Bạn có key AI riêng?" để chơi tiếp. Mỗi mạng và mỗi tài khoản dùng tối đa 30 ván miễn phí một ngày, đổi số này ở `DAILY` trong `src/game/jobs.js`.
 
 Chạy `npm run dev` trên máy tính cần `npx wrangler login` trước để gọi được AI này.
 
@@ -102,12 +122,19 @@ Bot ngồi vào ghế như người thật: chỉ nhận đúng gói tin của g
 | `bot.js` | Hẹn giờ, trò chuyện, nghi ngờ, phần chung của mọi game |
 | `bot-gian-diep.js`, `bot-ma-soi.js` | Cách chơi từng game |
 | `bot-loi.js` | Tên, tính cách, câu nói dự phòng, hiểu lời người chơi. Thêm câu cho bot thì thêm vào `LINES` |
-| `bot-ai.js` | Các lần nhờ AI. Phần viết lời không bao giờ được biết từ khóa hay vai |
+| `bot-ai.js` | Các lần nhờ AI, Claude trước rồi tới Cloudflare. Phần viết lời không bao giờ được biết từ khóa hay vai |
 | `bot-hoc.js` | Học: sau mỗi ván chỉnh trọng số các dấu hiệu, cất trong bảng `bots` |
 
-Bot dùng chung 10.000 đơn vị AI miễn phí mỗi ngày với việc tạo từ khóa. `DAY_THINK` và `DAY_HINTS` (`bot-ai.js`) là mức bot được dùng, `GAME_COST` (`bot.js`) là mức mỗi ván. Hết phần đó: Ma Sói vẫn chơi với bot bình thường bằng câu có sẵn, Gián Điệp thì không mở được ván mới có bot cho tới 7 giờ sáng. Ván có bot mà dưới 3 người thật thì không tính xếp hạng, xu và nhiệm vụ (`counts` trong `bot.js`).
+Không có Claude thì bot dùng chung 10.000 đơn vị AI miễn phí mỗi ngày với việc tạo từ khóa. `DAY_THINK` và `DAY_HINTS` (`bot-ai.js`) là mức bot được dùng, `GAME_COST` (`bot.js`) là mức mỗi ván. Hết phần đó: Ma Sói vẫn chơi với bot bình thường bằng câu có sẵn, Gián Điệp thì không mở được ván mới có bot cho tới 7 giờ sáng. Ván có bot mà dưới 3 người thật thì không tính xếp hạng, xu và nhiệm vụ (`counts` trong `bot.js`).
 
 Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` trong D1.
+
+## Đặt Boom
+
+- **Chỉnh độ khó, vật phẩm, thời gian nổ, tốc độ:** mọi con số ở `src/game/boom-config.js`. `DROPS` là tỉ lệ gạch có đồ, `ITEMS` là tỉ lệ từng món, `TOP` là mức tối đa.
+- Máy chủ tính 20 nhịp mỗi giây và là nơi duy nhất quyết định bom nổ lúc nào, trúng ai. Máy người chơi chỉ cho nhân vật của mình đi trước bằng cùng hàm `move()`, nên sửa cách đi thì sửa ở `boom-luat.js`, đừng viết riêng ở giao diện.
+- Khung cảnh 2.5D đóng gói thành tệp `boom-….js` riêng, chỉ ai chơi game này mới tải. Hình khối dựng bằng code, không có tệp ảnh.
+- Game này giữ máy chủ thức suốt trận. Gói miễn phí của Cloudflare có hạn mức mỗi ngày, dùng chung với các game khác.
 
 ## Họa Sĩ Tay Mơ
 
