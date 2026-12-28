@@ -29,6 +29,7 @@ import { DrawGame, DrawRules, DrawScene, DrawSetup } from "./HoaSi.jsx";
 import { Ink } from "./bang-ve.js";
 import { BoomGame, BoomRules, BoomScene, BoomSetup } from "./DatBoom.jsx";
 import { loadBoom } from "./boom-anh.jsx";
+import { Clip } from "./tieng.js";
 import { Boom } from "./boom-may.js";
 import { WolfScene } from "./vai.jsx";
 import { Voice } from "./giong.js";
@@ -71,7 +72,7 @@ function SettingsSheet({ onAdmin, onProfile, playing, prefs, setPref, onRules, o
           <input id="volume" type="range" min="0" max="100" step="5" value={prefs.vol} onChange={(e) => setPref({ vol: Number(e.target.value) })} onPointerUp={() => Sound.open()} onKeyUp={() => Sound.open()} className="flex-1 min-w-0 h-11 accent-[#F59E0B]" />
           <span className="w-9 text-right font-bold tabular-nums">{prefs.vol}</span>
         </label>
-        <Switch id="music" label="Nhạc nền" note="Mở đầu, trong ván và lúc bỏ phiếu" on={prefs.music} onChange={(music) => setPref({ music })} />
+        <Switch id="music" label="Nhạc nền" note="Mở đầu, trong ván và lúc gay cấn" on={prefs.music} onChange={(music) => setPref({ music })} />
         <Switch id="voice" label="Giọng quản trò" note="Đọc khi trời tối trong Ma Sói. Ngồi chung một chỗ thì chỉ cần một máy bật." on={prefs.voice} onChange={(voice) => setPref({ voice })} />
         <Switch id="buzz" label="Rung khi tới lượt" note={canBuzz ? "" : "Máy hoặc trình duyệt này không hỗ trợ rung"} on={prefs.buzz} onChange={(v) => { setPref({ buzz: v }); buzz(60); }} />
         <div className="min-h-[48px] flex items-center justify-between gap-3">
@@ -1630,7 +1631,7 @@ export default function KeGianLan() {
       : !view || view.phase === "LOBBY" || view.phase === "END_GAME" ? ""
         : view.phase === "VOTING" ? "vote" : "game";
   const tuneGame = tune === "game" || tune === "vote" ? `${view.rid}|${view.gid}` : "";
-  useEffect(() => { Music.set(tune, tuneGame); }, [tune, tuneGame]);
+  useEffect(() => { Music.set(tune, tuneGame, view?.game); }, [tune, tuneGame]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => Music.set(""), []);
 
   /* Còn ở trong phòng thì chỗ ngồi còn mới: xem Seat ở chung.jsx */
@@ -1724,6 +1725,8 @@ export default function KeGianLan() {
 
   // Khung cảnh của Đặt Boom là một tệp riêng: tải sẵn từ phòng chờ.
   useEffect(() => { if (view?.game === "boom") loadBoom().catch(() => {}); }, [view?.game]);
+  const hunting = view?.game === "boom" && view.settings.mode === "boss";
+  useEffect(() => { if (hunting) Clip.load("boss-hien", "boss-danh"); }, [hunting]);
 
   /* Âm thanh và rung theo diễn biến */
   const ended = phase === "END_GAME" ? `${view.rid}|${view.gid}` : "";

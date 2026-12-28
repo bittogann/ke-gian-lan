@@ -10,7 +10,7 @@ Game tiệc tùng online tiếng Việt, gồm bốn game: Gián Điệp, Ma Só
 | `src/game/` | Luật chơi, AI tạo từ, bộ lọc lời xấu | Sửa thoải mái |
 | `src/online/` | Nền online: kết nối, phòng, tài khoản, xếp hạng, quản trị | Bình thường không phải đụng tới |
 | `migrations/` | Các bảng dữ liệu | Chỉ thêm tệp mới, không sửa tệp cũ. Máy chủ tự chạy tệp mới |
-| `nhac/` | Nhạc | Thay hoặc thêm tệp mp3 |
+| `nhac/` | Nhạc và tiếng động | Thay hoặc thêm tệp mp3 |
 | `icon/` | Icon trên tab và màn hình điện thoại | Thay hình thì giữ nguyên tên và cỡ từng tệp. `icon-512-tron.png` cho máy Android cắt icon thành hình tròn. `manifest.webmanifest` cho game mở toàn màn hình khi thêm vào màn hình chính, hướng dẫn cài ở `src/ui/cai-game.jsx` |
 
 Bốn game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
@@ -141,6 +141,7 @@ Muốn bot quên hết để học lại từ đầu: chạy `DELETE FROM bots` 
 - **Người bị loại** ném bom từ ngoài vào, số liệu ở `GHOST`. Bom này chỉ nhốt tạm, không tự loại được ai và không tính điểm hạ.
 - **Đặc sản từng bản đồ:** luật ở `boom-dac-san.js`, câu chữ và độ dài ở `show` trong `MAPS`, hình vẽ ở `show()` trong `boom-canh.js`.
 - **Đánh boss** (`settings.mode` là `boss`): 1 tới 4 người cùng phe, mỗi bản đồ một boss, mỗi hiệp một con trong `BOSS_SECONDS` giây. Cách đánh của từng con ở `src/game/boom-trum.js`, tên, máu và lời dặn ở `BOSSES`, số mạng theo số người ở `LIVES`. Đòn nào cũng phải tô đỏ ô trước rồi mới giáng (`mark()`). Bàn đánh boss chỉ có 12 cột để boss đi lọt, không có đặc sản và tường lửa. Không cộng điểm xếp hạng; xu và nhiệm vụ theo quy định chung là từ 3 người thật. Chỉnh máu xong thì chạy `VAN=40 node tests/boom-trum.mjs` để xem bot thắng bao nhiêu phần trăm.
+- **Nhạc và tiếng động:** nhạc trong trận là `boom-1` đến `boom-3` (ngẫu nhiên, nối nhau), 30 giây cuối là `boom-cuoi`, khai báo ở `SETS` trong `src/ui/chung.jsx`. Tiếng từ tệp (boss xuất hiện, boss đánh) ở `CLIPS` trong `src/ui/tieng.js`: thêm một tiếng là thêm tệp vào `nhac/`, thêm một dòng, rồi gọi `Clip.play(tên)`. Nên để tệp mono, nhạc khoảng -21 LUFS, tiếng động khoảng -17 tới -20 LUFS. Thay nội dung một tệp thì đổi luôn tên, vì máy người chơi nhớ tệp cũ 7 ngày.
 - **Thêm bản đồ:** khai báo trong `MAPS` (`boom-config.js`) tên, bom, sáu vật phẩm và chỗ đặt vật cứng (`put`, chỉ xếp góc trên bên trái, ba góc kia tự đối xứng), rồi vẽ dưới cùng tên trong `src/ui/boom-map.js`: sàn, bốn loại gạch, vật cứng, bom, vật phẩm và cảnh chung quanh. Mọi bản đồ cùng cỡ `WIDE` x `TALL`. Mỗi bản đồ cũng phải có một boss cùng khóa. Ít loại vật, chừa đường trống thì dễ nhìn hơn. Chạy `node tests/boom.mjs` để chắc là không có ô nào bị bịt kín.
 - Bàn đấu to hơn màn hình thì máy quay đi theo người chơi, không để ô nào bé hơn `CELL` điểm ảnh (`boom-canh.js`). Người bị loại thì xem toàn cảnh.
 - Khung cảnh 2.5D đóng gói thành tệp `boom-….js` riêng, chỉ ai chơi game này mới tải. Hình khối dựng bằng code, không có tệp ảnh.

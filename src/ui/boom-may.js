@@ -81,7 +81,7 @@ const Boom = {
     s.traps = d.p.map((p) => (p[3] & 8 ? { left: p[6], slips: !!p[7] } : null));
     s.outs = d.p.map((p) => (p[3] & 16 ? { u: p[6] / 100, wait: p[7] } : null));
     if (s.sp && d.t >= s.sp.end) s.sp = null;
-    if (d.z && s.boss) { s.boss.marks = s.boss.marks.filter((m) => m.at > d.t); s.boss.hp = d.z[3]; [s.lives] = d.z.slice(-1); }
+    if (d.z && s.boss) { if (s.boss.marks.some((m) => m.at <= d.t && m.fx !== "da")) this.fx.push(["a"]); s.boss.marks = s.boss.marks.filter((m) => m.at > d.t); s.boss.hp = d.z[3]; [s.lives] = d.z.slice(-1); }
     s.fly = s.fly.filter((x) => now - x.at < GHOST.fly * TICK + 60);
     if (this.outside && !this.out) this.out = { u: s.outs[this.seat].u, far: 3, told: 0, sent: s.outs[this.seat].u, acc: 0, cool: 0 };
     if (this.calls) { this.calls = false; this.onChange(); }

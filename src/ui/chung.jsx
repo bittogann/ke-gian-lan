@@ -204,11 +204,15 @@ const tierOf = (points) => TIERS.reduce((best, t, i) => (points >= t[1] ? i : be
 // Nhạc mở đầu nằm sẵn trong trang (window.KGL_MUSIC). Nhạc trong ván để thành tệp riêng cạnh trang, chỉ tải khi vào ván.
 const MUSIC_SRC = (typeof window !== "undefined" && window.KGL_MUSIC) || "";
 const GAME_TRACKS = ["van-1", "van-2", "van-3", "van-4", "van-5"];
+/** Mỗi game một bộ nhạc: tracks phát ngẫu nhiên nối nhau, peak là bài lúc gay cấn (bỏ phiếu, 30 giây cuối). Không có tên ở đây thì dùng bộ chung. late: chỉ tải bài kế tiếp khi bài đang phát sắp hết, vì bài dài. */
+const SETS = { boom: { tracks: ["boom-1", "boom-2", "boom-3"], peak: "boom-cuoi", late: true } };
+const COMMON = { tracks: GAME_TRACKS, peak: "bo-phieu" };
 const trackUrl = (key) => (key === "home" ? MUSIC_SRC : `nhac/${key}.mp3`);
 const PREFS = { vol: local.get("muted", false) ? 0 : 80, music: true, voice: true, buzz: true, big: false, ...local.get("prefs", {}) };
 /** Nhạc phát qua Web Audio để thanh âm lượng có tác dụng cả trên iPhone, và để lặp không bị hở tiếng. */
 const Music = {
-  mode: "", // "home": mở đầu và phòng chờ, "game": trong ván, "vote": bỏ phiếu, "": im lặng
+  mode: "", // "home": mở đầu và phòng chờ, "game": trong ván, "vote": bỏ phiếu, "rush": 30 giây cuối của Đặt Boom, "": im lặng
+  kit: COMMON, // bộ nhạc của game đang chơi
   game: "", // ván đang phát, đổi ván thì xáo lại thứ tự bài
   queue: [], // các bài sắp phát, bài đầu là bài hiện tại
   bufs: {}, // bài đã giải mã, chỉ giữ những bài sắp cần
@@ -228,15 +232,16 @@ const Music = {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         bytes = await res.arrayBuffer();
       }
-      this.bufs[key] = await new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100).decodeAudioData(bytes);
+      this.bufs[key] = await new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, this.kit.late && key !== "home" ? 32000 : 44100).decodeAudioData(bytes); // bài dài thì giải mã nhỏ hơn cho đỡ tốn bộ nhớ
       return this.bufs[key];
     })().catch(() => null).finally(() => { delete this.loads[key]; });
     return this.loads[key];
   },
   /** Đổi loại nhạc theo màn hình. Nhạc trong ván tạm dừng khi bỏ phiếu rồi phát tiếp đúng chỗ. */
-  set(mode, game = "") {
+  set(mode, game = "", kind = "") {
     if (game && game !== this.game) {
       this.game = game;
+      this.kit = SETS[kind] || COMMON;
       this.queue = this.mix(this.queue[0]);
       this.offsets = { home: this.offsets.home };
     }
@@ -248,9 +253,15 @@ const Music = {
     this.sync();
     this.trim();
   },
-  /** Xáo 5 bài, bài đầu không trùng bài vừa phát. */
+  /** Vào hoặc hết đoạn gay cấn ngay giữa trận. Hết thì bài lúc nãy phát tiếp đúng chỗ. */
+  rush(on) {
+    if (this.mode !== (on ? "game" : "rush") || (on && this.lack === this.game)) return;
+    if (on) this.offsets[this.kit.peak] = 0;
+    this.set(on ? "rush" : "game");
+  },
+  /** Xáo các bài, bài đầu không trùng bài vừa phát. */
   mix(last) {
-    const list = shuffle(GAME_TRACKS);
+    const list = shuffle(this.kit.tracks);
     if (list[0] === last) list.push(list.shift());
     return list;
   },
@@ -261,13 +272,14 @@ const Music = {
   },
   key() {
     if (this.mode === "home") return MUSIC_SRC ? "home" : "";
-    if (this.mode === "vote") return this.fails ? "" : "bo-phieu";
-    return this.mode === "game" && this.fails < GAME_TRACKS.length ? this.queue[0] : "";
+    if (this.mode === "vote") return this.fails ? "" : this.kit.peak;
+    if (this.mode === "rush") return this.kit.peak;
+    return this.mode === "game" && this.fails < this.kit.tracks.length ? this.queue[0] : "";
   },
   /** Bỏ các bài không còn cần khỏi bộ nhớ. */
   trim() {
-    const inGame = this.mode === "game" || this.mode === "vote";
-    const keep = ["home", this.node?.key, ...(inGame ? ["bo-phieu", ...this.queue.slice(0, 2)] : [])];
+    const inGame = ["game", "vote", "rush"].includes(this.mode);
+    const keep = ["home", this.node?.key, ...(inGame ? [this.kit.peak, ...this.queue.slice(0, 2)] : [])];
     Object.keys(this.bufs).forEach((k) => { if (!keep.includes(k)) delete this.bufs[k]; });
   },
   low: false, // đang có giọng đọc thì nhạc nhỏ lại
@@ -288,6 +300,7 @@ const Music = {
       if (!buf) { // thiếu tệp hoặc rớt mạng: thử bài khác, hết bài thì im lặng
         this.fails += 1;
         if (this.mode === "game") this.next();
+        if (this.mode === "rush") { this.mode = "game"; this.fails = 0; this.lack = this.game; } // thiếu bài gay cấn thì cứ phát tiếp bài đang dở
         if (!this.key()) return undefined;
       }
       return this.sync();
@@ -316,8 +329,12 @@ const Music = {
     if (this.mode !== "game") return;
     this.fails = 0;
     this.trim();
-    // Chuẩn bị sẵn bài kế tiếp và bài bỏ phiếu để chuyển bài không bị hở.
-    this.load(this.queue[1]).then(() => this.load("bo-phieu")).then(() => this.trim());
+    // Chuẩn bị sẵn bài kế tiếp và bài lúc gay cấn để chuyển bài không bị hở.
+    const { peak, late } = this.kit;
+    if (!late) { this.load(this.queue[1]).then(() => this.load(peak)).then(() => this.trim()); return; }
+    this.load(peak);
+    clearTimeout(this.soon);
+    this.soon = setTimeout(() => { if (this.node === node) this.load(this.queue[1]).then(() => this.trim()); }, Math.max(0, src.buffer.duration - from - 40) * 1000);
   },
   halt() {
     const ctx = Sound.ctx;

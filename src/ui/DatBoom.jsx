@@ -6,9 +6,10 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeftRight, Bomb, ChevronRight, ChevronsUp, Flame, Footprints, Heart, LifeBuoy, Loader2, Shield, Skull, Sparkles, Star, Zap } from "lucide-react";
 import { BOOM_TITLES, BOSSES, BOSS_SECONDS, DEATH, DROPS, ITEMS, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, ROUND_SECONDS, SHIRTS, TEAMS, TICK, TOP, WARN } from "../game/boom-config.js";
-import { AVATARS, Alert, BotTag, Btn, Bust, GLASS, Gear, PersonSheet, Ranking, Screen, Segment, Sound, Stepper, TierUp, TitleList, TopBar, buzz, useCountdown } from "./chung.jsx";
+import { AVATARS, Alert, BotTag, Btn, Bust, GLASS, Gear, Music, PersonSheet, Ranking, Screen, Segment, Sound, Stepper, TierUp, TitleList, TopBar, buzz, useCountdown } from "./chung.jsx";
 import { Confetti } from "./chuyen-dong.jsx";
 import { Boom } from "./boom-may.js";
+import { Clip } from "./tieng.js";
 import { Doll, Foe, Mug, dressed, loadBoom } from "./boom-anh.jsx";
 
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -287,7 +288,7 @@ function Arena({ view, me, onRetry }) {
   }, [size, state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    let raf = 0; let gone = false; let last = 0; let key = ""; let shown = -1;
+    let raf = 0; let gone = false; let last = 0; let key = ""; let shown = -1; let met = "";
     const lost = (e) => { e.preventDefault(); onRetry(); }; // máy thu hồi bộ nhớ đồ họa, thường là sau khi chuyển ứng dụng: dựng lại từ đầu
     const el = canvas.current;
     const pop = (kind, text, c, r, y) => {
@@ -336,6 +337,7 @@ function Arena({ view, me, onRetry }) {
         else if (what === "b") { bricks = true; g.poof(a % s.w, Math.floor(a / s.w), 5); }
         else if (what === "q") g.poof(a % s.w, Math.floor(a / s.w), 5);
         else if (what === "w" || what === "m") Sound.tick(true);
+        else if (what === "a") Clip.play("boss-danh"); // đòn vừa giáng xuống, hoặc xe bắt đầu húc
         else if (what === "y") { g.slam(a, b); Sound.boom(0.5); buzz(30); }
         else if (what === "k") g.poof(a, b, 8);
         else if (what === "z") { if (g.foe) g.foe.punch = 1; Sound.pick(); if (f.boss) pop("plus", b > 1 ? `-${a} x2` : `-${a}`, f.boss.x, f.boss.y, 2.6); }
@@ -369,9 +371,14 @@ function Arena({ view, me, onRetry }) {
         mood = { mad: 0, soft: 0, was: "" };
         g.load({ w: s.w, h: s.h, map: s.map, grid: s.grid, boss: !!s.boss }, s.ids.map((id, i) => { const a = list.find((x) => x.id === id)?.avatar ?? i; return { ...dressed(a), color: tint(i) }; }));
         Boom.fx = [];
+        // Boss xuất hiện: mỗi con cười một lần lúc đếm ngược. Tải lại trang giữa trận thì thôi.
+        if (s.boss && met !== Boom.k) { met = Boom.k; if (now.current.phase === "COUNT") Clip.load("boss-hien").then(() => { if (!gone && now.current.phase === "COUNT") Clip.play("boss-hien"); }); }
         tags.current.replaceChildren(...s.ids.map((id, i) => { const tag = document.createElement("span"); tag.className = "boom-tag"; tag.dataset.name = (list.find((x) => x.id === id)?.name || "").slice(0, 10); tag.style.background = id === Boom.me ? "#F59E0B" : `color-mix(in srgb, ${tint(i)} 72%, #0B0B0F)`; if (id === Boom.me) tag.style.color = "#0B0B0F"; return tag; }));
       }
       play(f); shout(f); storm(f);
+      // 30 giây cuối đổi sang nhạc gay cấn. Hết hiệp hoặc boss đã gục thì về lại nhạc thường.
+      const hot = Boom.on && f.left <= DEATH && f.left > 0 && !(f.boss && f.boss.hp <= 0);
+      if (hot !== (Music.mode === "rush")) Music.rush(hot);
       if (cool.current) { const n = Math.ceil((Boom.cool * TICK) / 1000); cool.current.hidden = !n; if (n) cool.current.textContent = n; }
       g.draw(f, Math.min(100, dt) / 1000);
       const { offsetLeft: l, offsetTop: top, offsetWidth: w, offsetHeight: h } = free.current;
@@ -405,7 +412,7 @@ function Arena({ view, me, onRetry }) {
       setState("ok");
       raf = requestAnimationFrame(loop);
     }, () => { if (!gone) setState("fail"); });
-    return () => { gone = true; cancelAnimationFrame(raf); el.removeEventListener("webglcontextlost", lost); scene.current?.dispose(); scene.current = null; };
+    return () => { gone = true; Music.rush(false); cancelAnimationFrame(raf); el.removeEventListener("webglcontextlost", lost); scene.current?.dispose(); scene.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mine = view.players.find((p) => p.id === me);
