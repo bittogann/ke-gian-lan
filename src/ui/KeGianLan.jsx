@@ -961,7 +961,7 @@ function EndGame({ view, me, isHost, tierUp, ctl, apiKey, setApiKey, onLeave }) 
 
 const when = (t) => new Date(t).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const lockText = (t) => (t > 8e15 ? "Đang bị khóa vĩnh viễn" : `Đang bị khóa tới ${when(t)}`);
-const LOG_KINDS = { register: "Tạo tài khoản", report: "Báo cáo", admin: "Xử lý", admin_login: "Quản trị đăng nhập", block: "Chặn thử nhiều lần", password: "Đổi mật khẩu", reset: "Quên mật khẩu", delete: "Tự xóa tài khoản", error: "Lỗi máy chủ" };
+const LOG_KINDS = { register: "Tạo tài khoản", report: "Báo cáo", admin: "Xử lý", coins: "Tặng, trừ xu", admin_login: "Quản trị đăng nhập", block: "Chặn thử nhiều lần", password: "Đổi mật khẩu", reset: "Quên mật khẩu", delete: "Tự xóa tài khoản", error: "Lỗi máy chủ" };
 const PUNISH = [["photo", "Xóa ảnh"], ["name", "Đổi tên"], ["points", "Xóa điểm"], ["ban", "Khóa 1 ngày", 1], ["ban", "Khóa 7 ngày", 7], ["ban", "Khóa vĩnh viễn", 0]];
 
 /** Tải danh sách theo trang. */
@@ -1102,6 +1102,51 @@ function AdminResets() {
   const list = usePages("/admin/resets");
   return <Pages list={list} empty="Không có ai xin đặt lại mật khẩu.">{(r) => <ResetCard key={r.id} r={r} onDone={() => list.load(0)} />}</Pages>;
 }
+const xu = (n) => `${Math.abs(n).toLocaleString("vi-VN")} xu`;
+/** Tặng hoặc trừ xu: gõ số, xem lại câu xác nhận, rồi mới gửi. Vừa xong thì hoàn tác được. */
+function GiveCoins({ u, onDone }) {
+  const [text, setText] = useState("");
+  const [ask, setAsk] = useState(0); // số xu đang chờ xác nhận, âm là trừ
+  const [last, setLast] = useState(null); // lần vừa xong: { n, coins, undo }
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const asked = useRef(0);
+  const key = useRef(""); // giữ nguyên tới khi máy chủ trả lời xong, để mạng chập chờn mà bấm lại cũng không cộng hai lần
+  const n = Number(text);
+  const pick = (sign) => { setError(""); setLast(null); asked.current = Date.now(); setAsk(sign * n); };
+  const send = async (amount, undo) => {
+    if (busy || (!undo && Date.now() - asked.current < 400)) return; // chạm đúp vào nút Tặng không được lọt sang nút xác nhận
+    setBusy(true); setError("");
+    key.current = key.current || crypto.randomUUID();
+    try {
+      const r = await Cloud.call("POST", "/admin/coins", { id: key.current, uid: u.id, n: amount });
+      key.current = "";
+      setLast({ ...r, undo }); setAsk(0); setText("");
+      onDone();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="mt-3 mb-3 rounded-xl bg-[#060A12] p-3" data-testid="give-coins">
+      <p className="flex items-center gap-2 font-bold mb-2"><Coin size={22} />Đang có {xu(u.coins)}</p>
+      {ask ? <>
+        <p className="mb-2 text-[15px] break-words" data-testid="coins-ask">{ask > 0 ? "Tặng" : "Trừ"} <b className="text-[#F59E0B]">{xu(ask)}</b> {ask > 0 ? "cho" : "của"} {u.name}. Sau đó {ask > 0 ? "có" : "còn"} {xu(Math.max(0, u.coins + ask))}.</p>
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={() => { setAsk(0); setError(""); }} className="flex-1 min-h-[44px] rounded-xl bg-slate-800 font-bold">Sửa lại</button>
+          <button type="button" disabled={busy} onClick={() => send(ask)} className={`flex-1 min-h-[44px] rounded-xl font-bold ${ask > 0 ? "bg-[#DCEBFC] text-[#0B0B0F]" : "bg-[#EF4444] text-white"}`}>Xác nhận</button>
+        </div>
+      </> : (
+        <div className="flex gap-2">
+          <input value={text} onChange={(e) => setText(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="off" placeholder="Số xu" aria-label="Số xu" className={`${FIELD} !h-11 flex-1 min-w-0`} />
+          <button type="button" disabled={!n || busy} onClick={() => pick(-1)} className="min-h-[44px] px-4 rounded-xl bg-slate-800 font-bold disabled:opacity-50">Trừ</button>
+          <button type="button" disabled={!n || busy} onClick={() => pick(1)} className="min-h-[44px] px-4 rounded-xl bg-[#DCEBFC] text-[#0B0B0F] font-bold disabled:opacity-50">Tặng</button>
+        </div>
+      )}
+      {last && !ask && <p className="mt-2 flex items-center gap-3 text-[14px] font-semibold text-[#34D399]" role="status"><span className="flex-1">{last.undo ? "Đã hoàn tác" : last.n > 0 ? "Đã tặng" : "Đã trừ"} {xu(last.n)}, hiện có {xu(last.coins)}.</span>{!last.undo && <button type="button" disabled={busy} onClick={() => send(-last.n, true)} className="min-h-[44px] px-2 font-bold text-[#BBD9FA] underline">Hoàn tác</button>}</p>}
+      {error && <p className="text-[13px] font-semibold text-[#FF8A8A] mt-1" role="alert">{error}</p>}
+    </div>
+  );
+}
 function AdminUsers() {
   const [q, setQ] = useState("");
   const [locked, setLocked] = useState(false);
@@ -1112,12 +1157,14 @@ function AdminUsers() {
     <Switch id="locked" label="Chỉ hiện tài khoản bị khóa" on={locked} onChange={setLocked} />
     <Pages list={{ ...list, more: false }} empty="Không tìm thấy ai.">{(u) => (
       <li key={u.id} className={CARD} data-testid="user-row">
-        <button type="button" disabled={!!u.admin} aria-expanded={open === u.id} onClick={() => setOpen(open === u.id ? "" : u.id)} className="w-full flex items-center gap-3 text-left">
+        <button type="button" aria-expanded={open === u.id} onClick={() => setOpen(open === u.id ? "" : u.id)} className="w-full flex items-center gap-3 text-left">
           <Face i={u.photo || u.avatar} className="w-12 h-12 shrink-0" />
           <span className="flex-1 min-w-0 leading-snug"><b className="block truncate">{u.name}</b><span className="block text-[13px] text-slate-300 truncate">{u.user}, {u.points} điểm, {u.games} ván</span>{u.banned > Date.now() && <span className="block text-[13px] font-semibold text-[#FF8A8A]">{lockText(u.banned)}</span>}</span>
-          {u.admin ? <ShieldCheck size={20} className="text-[#F59E0B]" aria-label="Quản trị viên" /> : <ChevronRight className={`shrink-0 text-slate-400 ${open === u.id ? "rotate-90" : ""}`} />}
+          {!!u.admin && <ShieldCheck size={20} className="shrink-0 text-[#F59E0B]" aria-label="Quản trị viên" />}
+          <ChevronRight className={`shrink-0 text-slate-400 ${open === u.id ? "rotate-90" : ""}`} />
         </button>
-        {open === u.id && <><Punish target={{ uid: u.id }} locked={u.banned > Date.now()} onDone={() => list.load(0)} /><ResetCode target={{ uid: u.id }} label="Tạo mã đặt lại mật khẩu" /></>}
+        {open === u.id && <GiveCoins u={u} onDone={() => list.load(0)} />}
+        {open === u.id && !u.admin && <><Punish target={{ uid: u.id }} locked={u.banned > Date.now()} onDone={() => list.load(0)} /><ResetCode target={{ uid: u.id }} label="Tạo mã đặt lại mật khẩu" /></>}
       </li>
     )}</Pages>
   </>;
@@ -1364,15 +1411,16 @@ export default function KeGianLan() {
     if (p && p.worn !== undefined && Accounts.who()) own.set("worn", p.worn); // để hồ sơ của mình hiện đúng đồ ngay khi mở game
     return p;
   });
+  const [gift, setGift] = useState(0); // xu quản trị vừa tặng, chờ lúc rảnh màn hình thì báo
   const [shop, setShop] = useState(""); // gian hàng đang mở: "deo" | "nem"
   const [daily, setDaily] = useState(false);
   const owner = CLOUD && acct === "user" ? Accounts.who() : "";
   useEffect(() => {
     let live = true;
     setPurse(null);
-    if (owner) Cloud.call("GET", "/shop").then((p) => { if (live) setPurse(p); }, () => {});
+    if (owner) Cloud.call("GET", "/shop").then((p) => { if (Accounts.who() === owner && p.gift) setGift(p.gift); if (live) setPurse(p); }, () => {});
     return () => { live = false; };
-  }, [owner, screen === "room"]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [owner, screen === "room", admin]); // eslint-disable-line react-hooks/exhaustive-deps
   // Máy chủ báo vừa trừ kho xong, hoặc kho đã hết. Lần đầu nhìn thấy (vừa vào, vừa tải lại trang) là chuyện cũ nên bỏ qua.
   const bagNo = useRef(null);
   const bag = view?.bag;
@@ -1389,6 +1437,8 @@ export default function KeGianLan() {
   const [pals, setPals] = useState(false);
   const running = screen === "room" && view?.phase !== "LOBBY" && view?.phase !== "END_GAME";
   const friends = useFriends({ user: CLOUD && acct === "user" ? Accounts.who() : "", quiet: running, onInvite: () => { Sound.turn(); buzz([80, 50, 80]); } });
+  const showGift = gift > 0 && !running && !admin && !(intro && screen === "home");
+  useEffect(() => { if (!showGift) return undefined; Sound.win(); const t = setTimeout(() => setGift(0), 7000); return () => clearTimeout(t); }, [showGift]);
   const blockKey = friends.list.blocked.map((x) => x.id).join();
   useEffect(() => { blocked.current = blockKey ? blockKey.split(",") : []; if (raw.current) receive(raw.current); }, [blockKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (CLOUD) {
@@ -1718,7 +1768,7 @@ export default function KeGianLan() {
       {screen === "room" && view?.phase === "LOBBY" && <EnterLayer key={view.rid} view={view} me={me} />}
       {invite && <InviteBar x={invite} game={gameName({ game: invite.game })} leaving={screen === "room"} onTake={() => takeInvite(invite)} onSkip={() => friends.done(invite.id)} />}
       {pals && <FriendsSheet friends={friends} user={acct === "user" ? Accounts.who() : ""} room={screen === "room" && phase === "LOBBY" ? view : null} onAccount={() => { setPals(false); openAccount(); }} onClose={() => setPals(false)} />}
-      {shop && <Shop start={shop} user={owner} purse={purse} setPurse={setPurse} onDaily={screen === "home" ? () => { setShop(""); setDaily(true); } : null} onAccount={() => { setShop(""); openAccount(); }} onClose={() => setShop("")} />}
+      {shop && <Shop start={shop} user={owner} purse={purse} setPurse={(p) => { if (p.gift) setGift(p.gift); setPurse(p); }} onDaily={screen === "home" ? () => { setShop(""); setDaily(true); } : null} onAccount={() => { setShop(""); openAccount(); }} onClose={() => setShop("")} />}
       {daily && <DailySheet user={owner} onCoins={(coins, checked) => setPurse((p) => p && { ...p, coins, checkin: !checked })} onAccount={() => { setDaily(false); openAccount(); }} onClose={() => setDaily(false)} />}
       {hall && <Hall onAccount={() => { setHall(false); openAccount(); }} onClose={() => setHall(false)} />}
       {view?.busy && (
@@ -1731,6 +1781,7 @@ export default function KeGianLan() {
           <div><WifiOff size={56} className="mx-auto text-[#F59E0B]" /><p className="comic text-4xl mt-3">Đang nối lại phòng</p><p className="text-slate-200 mt-1 mb-5">Giữ nguyên màn hình này. Chỗ của bạn được giữ thêm một phút.</p><Btn kind="ghost" onClick={() => leave()}>Thoát ra ngoài</Btn></div>
         </div>
       )}
+      {showGift && <div className="absolute inset-x-0 top-16 z-40 flex justify-center pointer-events-none px-4" role="status"><button type="button" onClick={() => setGift(0)} className="rise sticker pointer-events-auto rounded-full bg-[#DCEBFC] text-[#0B0B0F] font-extrabold px-4 min-h-[44px] inline-flex items-center gap-2" data-testid="gift"><Coin size={24} />Quản trị tặng bạn {xu(gift)}</button></div>}
       {toast && <div className="absolute inset-x-0 top-16 z-40 flex justify-center pointer-events-none" role="status"><span className="rise sticker rounded-full bg-[#DCEBFC] text-[#0B0B0F] font-extrabold px-4 py-2 inline-flex items-center gap-2">{/chủ phòng/.test(toast) ? <Crown size={18} className="text-[#B45309]" /> : /xu$/.test(toast) ? <Coin size={22} /> : /^(Bạn đã hết|Chưa)/.test(toast) ? null : <Check size={18} />}{toast}</span></div>}
       {editing && <AccountSheet start={editing} onClose={() => setEditing("")} onSave={saveProfile} />}
       {report && view && <ReportSheet p={report} view={raw.current || view} onClose={() => setReport(null)} onSent={() => { mute(report, true); setReport(null); setToast("Đã gửi báo cáo và ẩn người này"); setTimeout(() => setToast(""), 4000); }} />}

@@ -130,6 +130,8 @@ Bảng tuần đổi lúc 0 giờ thứ Hai giờ Việt Nam, không cần hẹn
 
 Xu có được khi chơi, điểm danh và làm nhiệm vụ, chỉ để mua đồ ném và đồ trang trí, không liên quan tiền thật, không ảnh hưởng điểm và bậc. Mức xu mỗi ván, mức tối đa mỗi ngày nằm ở `COINS` trong `src/game/config.js`; mua bán ở `src/online/shop.js`; trừ kho khi ném ở việc `pay` trong `src/game/jobs.js`; cộng xu cùng lúc với điểm trong `award()` (`src/online/data.js`).
 
+**Tặng hoặc trừ xu:** mở **Cài đặt**, **Quản trị**, **Người chơi**, tìm và chạm vào người đó, gõ số xu rồi bấm **Tặng** hoặc **Trừ**, xem lại rồi **Xác nhận**. Mỗi lần tối đa 100.000 xu (`GRANT_MAX` trong `src/online/shop.js`). Mọi lần đều có trong **Nhật ký**, mục **Tặng, trừ xu**.
+
 Xu điểm danh và nhiệm vụ không tính vào mức tối đa mỗi ngày của xu chơi ván. Đồ trang trí nằm chung bảng `items`, đang đeo món nào thì ghi ở cột `worn` của `users`. Màn hình cửa hàng ở `src/ui/cua-hang.jsx`, bảng Nhiệm vụ ở `src/ui/nhiem-vu.jsx` và `src/online/nhiem-vu.js`.
 
 ## Chơi nhanh

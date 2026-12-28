@@ -9,7 +9,7 @@ import { BUILD } from "./build.js";
 import { ready } from "./bang.js";
 import { LOOK, count, dayOf, log, logError, openRooms, weekOf } from "./data.js";
 import { dropUser, friendRoutes, tidyFriends } from "./friends.js";
-import { dropItems, giveGift, shopRoutes } from "./shop.js";
+import { dropItems, giveGift, shopRoutes, tidyGifts } from "./shop.js";
 import { dailyRoutes } from "./nhiem-vu.js";
 import { quickRoutes } from "./choi-nhanh.js";
 import { dropResets, openResets, resetRoutes, tidyResets } from "./mat-khau.js";
@@ -213,7 +213,7 @@ const routes = {
     boss(me);
     const q = plain(url.searchParams.get("q"), 20).replace(/[%_\\]/g, "\\$&");
     const locked = url.searchParams.get("locked") === "1";
-    const { results } = await db.prepare(`SELECT id, user, name, avatar, photo, points, games, wins, banned, admin, made FROM users
+    const { results } = await db.prepare(`SELECT id, user, name, avatar, photo, points, games, wins, coins, banned, admin, made FROM users
       WHERE (user LIKE ?1 ESCAPE '\\' OR name LIKE ?1 ESCAPE '\\') ${locked ? "AND banned > ?2" : "AND ?2 > 0"} ORDER BY made DESC LIMIT 30`).bind(`%${q}%`, Date.now()).all();
     return say(200, { rows: results });
   },
@@ -281,6 +281,7 @@ async function tidy(db) {
     db.prepare("DELETE FROM quests WHERE day < ?").bind(dayOf(now) - 7),
     ...tidyFriends(db, now),
     tidyResets(db, now),
+    tidyGifts(db, now),
     db.prepare("DELETE FROM flags WHERE done = 1 AND closed_at < ?").bind(now - 180 * DAY),
   ]);
 }
@@ -293,7 +294,7 @@ const roomOf = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code), { locati
 const maskIp = async (req) => (await sha(`kgl|${req.headers.get("cf-connecting-ip") || ""}`)).slice(0, 20);
 const need = (me) => { if (!me) throw new Bad(401, "Bạn cần đăng nhập lại."); return me; };
 
-Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need }), dailyRoutes({ Bad, say, need }), quickRoutes({ Bad, say, limit, roomOf }),
+Object.assign(routes, friendRoutes({ Bad, say, need, limit, roomOf }), shopRoutes({ Bad, say, need, boss }), dailyRoutes({ Bad, say, need }), quickRoutes({ Bad, say, limit, roomOf }),
   resetRoutes({ Bad, say, limit, boss, plain, before, sha, random, readUser, readKey, openSession, profile, bannedText }));
 
 export default {
