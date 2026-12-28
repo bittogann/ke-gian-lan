@@ -23,8 +23,8 @@ export async function serve(dir, port, data, more = []) {
 let k = 0;
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json" };
 export const browser = () => chromium.launch({ executablePath: process.env.CHROMIUM || (process.platform === "linux" ? "/opt/pw-browsers/chromium" : undefined) });
-export async function device(b, url, name, { code = "", width = 375, height = 667, store = {}, slow = 0, account = false } = {}) {
-  const c = await b.newContext({ viewport: { width, height } });
+export async function device(b, url, name, { code = "", width = 375, height = 667, store = {}, slow = 0, account = false, touch = false } = {}) {
+  const c = await b.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
   await c.addInitScript((set) => {
     localStorage["kgl:acct"] ??= '"guest"';
     Object.entries(set).forEach(([key, v]) => { localStorage[`kgl:${key}`] ??= JSON.stringify(v); });

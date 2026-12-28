@@ -28,7 +28,26 @@ export function loadBoom() {
   return loading;
 }
 
+/** Trận đấu luôn nằm ngang. Điện thoại đang đứng (thường vì khóa xoay) thì cả khung game tự nằm ngang, người chơi chỉ việc cầm ngang máy. */
+const upright = () => window.innerHeight > window.innerWidth && window.matchMedia("(pointer:coarse)").matches;
+function useLie() {
+  const [lie, setLie] = useState(upright);
+  useLayoutEffect(() => {
+    const look = () => setLie(upright());
+    look();
+    window.addEventListener("resize", look);
+    return () => window.removeEventListener("resize", look);
+  }, []);
+  useLayoutEffect(() => {
+    const el = document.querySelector(".kgl");
+    el.classList.toggle("lie", lie);
+    return () => el.classList.remove("lie");
+  }, [lie]);
+  return lie;
+}
+
 const STYLE = `
+.kgl.lie{inset:auto;top:0;left:100vw;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
 .boom{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .boom .boom-tag{position:absolute;left:0;top:0;will-change:transform;white-space:nowrap;font-size:11px;line-height:15px;font-weight:800;padding:0 6px;border-radius:9px;color:#fff;border:2px solid #0B0B0F}
 .boom .boom-pop{position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity}
@@ -45,20 +64,9 @@ const STYLE = `
 
 const PANEL = "rounded-xl border-[3px] border-[#0B0B0F] bg-[#0A56C2] text-white shadow-[0_0_0_2px_#fff]";
 /** Hàng người chơi: màu áo, số hiệp thắng, ai đã bị hạ. */
-function Fighters({ view, me, wide }) {
+function Fighters({ view, me }) {
   const list = ranked(view);
   const out = (p) => !p.isAlive || (Boom.s && Boom.s.alive[Boom.s.ids.indexOf(p.id)] !== true);
-  if (!wide) return (
-    <ul className="flex justify-center gap-1 flex-wrap" aria-label="Người chơi">
-      {list.map((p) => (
-        <li key={p.id} data-who={p.id} data-out={out(p)} className={`relative w-[54px] rounded-lg border-2 border-[#0B0B0F] text-center ${out(p) ? "opacity-55" : ""}`} style={{ background: shirt(p.id) }}>
-          <Face i={p.avatar} dead={out(p)} className="w-7 h-7 mx-auto" />
-          <b className="block text-[10px] leading-[13px] truncate px-0.5 bg-[#0B0B0F] rounded-b-md">{p.id === me ? "Bạn" : p.name}</b>
-          {p.rounds > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-[#F59E0B] text-[#0B0B0F] text-[11px] font-black leading-[18px]" aria-label={`Thắng ${p.rounds} hiệp`}>{p.rounds}</span>}
-        </li>
-      ))}
-    </ul>
-  );
   const tight = list.length > 6;
   return (
     <ul className={`flex flex-col ${tight ? "gap-0.5" : "gap-1"}`} aria-label="Người chơi">
@@ -73,11 +81,11 @@ function Fighters({ view, me, wide }) {
   );
 }
 const LOOK = { bomb: [Bomb, "#8FC1F5"], fire: [Flame, "#FF8A3D"], speed: [Zap, "#FFD84D"], shield: [Shield, "#34D399"], kick: [Footprints, "#C4A0FF"], pierce: [ChevronsUp, "#FF8A8A"] };
-function Stats({ wide }) {
+function Stats() {
   const s = Boom.stats;
   if (!s) return null;
   return (
-    <ul className={wide ? "grid grid-cols-3 gap-1" : "flex justify-center gap-1.5"} aria-label="Chỉ số của bạn" data-testid="stats">
+    <ul className="grid grid-cols-3 gap-1" aria-label="Chỉ số của bạn" data-testid="stats">
       {Object.entries(LOOK).filter(([k]) => TOP[k] > 1 || s[k]).map(([k, [Icon, color]]) => (
         <li key={k} data-stat={k} className={`flex items-center justify-center gap-0.5 rounded-lg bg-[#0B0F1A]/80 min-w-[38px] h-7 px-1 text-[14px] font-black tabular-nums ${s[k] >= TOP[k] && TOP[k] > 1 ? "text-[#F59E0B]" : ""}`} aria-label={`${ITEMS[k].name}: ${s[k]}`}>
           <Icon size={16} color={color} strokeWidth={2.8} />{TOP[k] > 1 && s[k]}
@@ -90,7 +98,7 @@ function Stats({ wide }) {
 /* ── Điều khiển ── */
 
 /** Cần điều khiển nổi: đặt ngón cái ở đâu trong vùng này thì cần hiện ở đó. */
-function Stick({ className }) {
+function Stick({ lie }) {
   const box = useRef(null);
   const base = useRef(null);
   const knob = useRef(null);
@@ -101,10 +109,11 @@ function Stick({ className }) {
     base.current.className = x === null ? IDLE : HELD;
     knob.current.style.transform = `translate(${dx}px,${dy}px)`;
   };
+  const at = (e) => (lie ? [e.clientY, window.innerWidth - e.clientX] : [e.clientX, e.clientY]); // khung nằm ngang thì trục của ngón tay cũng xoay theo
   const move = (e) => {
     const h = hold.current;
     if (!h || e.pointerId !== h.id) return;
-    let dx = e.clientX - h.x; let dy = e.clientY - h.y;
+    const [x, y] = at(e); let dx = x - h.x; let dy = y - h.y;
     const far = Math.hypot(dx, dy);
     if (far > 60) { h.x += dx * (1 - 60 / far); h.y += dy * (1 - 60 / far); dx *= 60 / far; dy *= 60 / far; } // kéo quá xa thì cả cần đi theo ngón tay
     const ax = Math.abs(dx); const ay = Math.abs(dy);
@@ -117,15 +126,15 @@ function Stick({ className }) {
   const down = (e) => {
     if (hold.current) return;
     e.preventDefault();
-    const r = box.current.getBoundingClientRect();
-    hold.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top, side: "" };
+    const [x, y] = at(e); const { offsetLeft: left, offsetTop: top } = box.current;
+    hold.current = { id: e.pointerId, x, y, left, top, side: "" };
     try { box.current.setPointerCapture(e.pointerId); } catch { /* máy cũ */ }
-    show(e.clientX - r.left, e.clientY - r.top, 0, 0);
+    show(x - left, y - top, 0, 0);
   };
   const up = (e) => { if (hold.current?.id !== e.pointerId) return; hold.current = null; Boom.steer(0); show(null, 0, 0, 0); };
   useEffect(() => () => Boom.steer(0), []);
   return (
-    <div ref={box} data-testid="stick" className={`absolute ${className}`} style={{ touchAction: "none" }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div ref={box} data-testid="stick" className="absolute left-0 bottom-0 w-[44%] h-[72%]" style={{ touchAction: "none" }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <div ref={base} className={IDLE}><div ref={knob} className="w-14 h-14 rounded-full bg-[#DCEBFC] border-[3px] border-[#0B0B0F]" /></div>
     </div>
   );
@@ -218,12 +227,12 @@ function Arena({ view, me, onRetry }) {
   const [state, setState] = useState("load"); // load | ok | fail (chưa tải được) | no3d
   const [, redraw] = useState(0);
   const [news, setNews] = useState([]); // ai vừa hạ ai
-  const wide = size.w > size.h;
+  const lie = useLie();
   useKeys();
   useLayoutEffect(() => { Boom.use(me, phase === "FIGHT"); }, [me, phase]);
   useEffect(() => { Boom.onChange = () => redraw((n) => n + 1); redraw((n) => n + 1); return () => { Boom.onChange = () => {}; }; }, []);
   useLayoutEffect(() => {
-    const look = () => { const r = root.current.getBoundingClientRect(); setSize((s) => (s.w === r.width && s.h === r.height ? s : { w: r.width, h: r.height })); };
+    const look = () => { const { offsetWidth: w, offsetHeight: h } = root.current; setSize((s) => (s.w === w && s.h === h ? s : { w, h })); };
     look();
     const see = new ResizeObserver(look);
     see.observe(root.current);
@@ -231,8 +240,9 @@ function Arena({ view, me, onRetry }) {
   }, []);
   const scene = useRef(null);
   const fit = () => {
-    const r = free.current.getBoundingClientRect(); const all = root.current.getBoundingClientRect();
-    scene.current?.resize(all.width, all.height, [r.left, r.top, r.right, r.bottom]);
+    // Đo bằng offset vì nó không đổi khi khung bị xoay.
+    const { offsetLeft: l, offsetTop: t, offsetWidth: w, offsetHeight: h } = free.current;
+    scene.current?.resize(root.current.offsetWidth, root.current.offsetHeight, [l, t, l + w, t + h]);
   };
   useLayoutEffect(() => {
     fit();
@@ -321,35 +331,27 @@ function Arena({ view, me, onRetry }) {
       <span className="block text-[12px] font-bold leading-tight whitespace-nowrap">Hiệp {view.round}/{view.settings.rounds}</span>
     </div>
   );
-  const pad = { paddingTop: "max(6px,env(safe-area-inset-top))", paddingBottom: "max(8px,env(safe-area-inset-bottom))", paddingLeft: "max(6px,env(safe-area-inset-left))", paddingRight: "max(6px,env(safe-area-inset-right))" };
+  // Tai thỏ và thanh vuốt của máy: khung nằm ngang thì mép trên của máy là mép trái của game.
+  const [top, right, bottom, left] = (lie ? ["right", "bottom", "left", "top"] : ["top", "right", "bottom", "left"]).map((x) => `env(safe-area-inset-${x})`);
+  const pad = { paddingTop: `max(6px,${top})`, paddingBottom: `max(8px,${bottom})`, paddingLeft: `max(6px,${left})`, paddingRight: `max(6px,${right})` };
   const side = size.w > 1000 ? 210 : Math.max(112, Math.min(150, size.w * 0.17));
   return createPortal(
-    <div ref={root} className="boom fixed inset-0 z-20 overflow-hidden bg-[#143a78] text-white" data-testid="arena" data-state={state} data-wide={wide}>
+    <div ref={root} className="boom fixed inset-0 z-20 overflow-hidden bg-[#143a78] text-white" data-testid="arena" data-state={state} data-lie={lie}>
       <style>{STYLE}</style>
       <canvas ref={canvas} className="absolute inset-0 w-full h-full" role="img" aria-label="Bàn đấu" />
       <div ref={tags} className="absolute inset-0 pointer-events-none" aria-hidden="true" />
       <div ref={pops} className="absolute inset-0 pointer-events-none" aria-hidden="true" />
-      {wide ? <Stick className="left-0 bottom-0 w-[44%] h-[72%]" /> : <Stick className="left-0 bottom-0 w-[56%] h-[38%]" />}
-      {wide ? (
-        <div className="absolute inset-0 flex pointer-events-none" style={pad}>
-          <div className="shrink-0 flex flex-col gap-1.5" style={{ width: side }}><div className="flex pointer-events-auto"><Gear /></div><Fighters wide view={view} me={me} /></div>
-          <div ref={free} className="flex-1 min-w-0" />
-          <div className="shrink-0 flex flex-col justify-between gap-2" style={{ width: side }}><div className="flex flex-col gap-2">{head}<Stats wide /></div><Buttons off={out || !seated} /></div>
-        </div>
-      ) : (
-        <div className="absolute inset-0 flex flex-col gap-1.5 pointer-events-none" style={pad}>
-          <div className="shrink-0 flex items-center justify-between"><div className="pointer-events-auto"><Gear /></div>{head}<span className="w-11" /></div>
-          <Fighters view={view} me={me} />
-          <div ref={free} className="flex-1 min-h-0" />
-          <Stats />
-          <div className="shrink-0 h-[176px] flex flex-col justify-end items-end pr-3 pb-3"><Buttons off={out || !seated} /></div>
-        </div>
-      )}
-      <ul className={`absolute z-10 flex flex-col gap-1 pointer-events-none ${wide ? "items-end text-right" : "inset-x-0 items-center"}`} style={wide ? { top: 118, right: pad.paddingRight, width: side } : { top: "24%" }} aria-live="polite" data-testid="news">
+      <Stick lie={lie} />
+      <div className="absolute inset-0 flex pointer-events-none" style={pad}>
+        <div className="shrink-0 flex flex-col gap-1.5" style={{ width: side }}><div className="flex pointer-events-auto"><Gear /></div><Fighters view={view} me={me} /></div>
+        <div ref={free} className="flex-1 min-w-0" />
+        <div className="shrink-0 flex flex-col justify-between gap-2" style={{ width: side }}><div className="flex flex-col gap-2">{head}<Stats /></div><Buttons off={out || !seated} /></div>
+      </div>
+      <ul className="absolute z-10 flex flex-col gap-1 items-end text-right pointer-events-none" style={{ top: 118, right: pad.paddingRight, width: side }} aria-live="polite" data-testid="news">
         {news.map((x) => <li key={x.at} className="rise rounded-xl bg-[#0B0B0F]/80 px-2.5 py-0.5 text-[13px] leading-snug font-bold">{x.text}</li>)}
       </ul>
-      {(out || !seated) && phase !== "SCORE" && Boom.s && <p className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: wide ? 12 : 210 }} role="status" data-testid="watching">{seated || mine?.isAlive === false ? "Bạn đã bị hạ, đang xem tiếp" : "Bạn sẽ vào đấu từ hiệp sau"}</p>}
-      {phase === "COUNT" && state === "ok" && <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none"><div className="text-center"><CountDown view={view} />{!wide && size.w < 600 && <p className="rounded-full bg-[#0B0B0F]/80 px-3 py-1 text-[13px] font-bold">Xoay ngang máy thì bàn đấu to hơn</p>}</div></div>}
+      {(out || !seated) && phase !== "SCORE" && Boom.s && <p className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#0B0B0F]/85 px-4 py-1.5 text-[14px] font-bold whitespace-nowrap pointer-events-none" style={{ bottom: 12 }} role="status" data-testid="watching">{seated || mine?.isAlive === false ? "Bạn đã bị hạ, đang xem tiếp" : "Bạn sẽ vào đấu từ hiệp sau"}</p>}
+      {phase === "COUNT" && state === "ok" && <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none"><div className="text-center"><CountDown view={view} />{lie && <p className="rounded-full bg-[#0B0B0F]/80 px-3 py-1 text-[14px] font-bold">Cầm ngang điện thoại để chơi</p>}</div></div>}
       {phase === "SCORE" && view.show && <RoundResult view={view} me={me} />}
       {state !== "ok" && (
         <div className="absolute inset-0 z-10 bg-[#090D16]/80 grid place-items-center text-center p-6" role="status">
@@ -438,7 +440,7 @@ export const BoomRules = () => (
       <li>Bom nổ sau 2,6 giây, lửa lan theo bốn hướng. Tường cứng (bồn nước, cục nóng máy lạnh) chặn lửa. Gạch (thùng giấy, két chai, chậu cây) vỡ rồi chặn lửa lại.</li>
       <li>Lửa chạm quả bom khác thì quả đó nổ theo ngay. Dính lửa là bị loại khỏi hiệp, kể cả bom của chính mình.</li>
       <li>Vừa đặt bom xong thì bước ra được, nhưng đã bước ra thì không đi xuyên qua nó nữa.</li>
-      <li>Trên điện thoại: ngón trái kéo để chạy, ngón phải bấm đặt bom. Trên máy tính: phím mũi tên hoặc WASD để chạy, phím cách để đặt bom, phím K hoặc Shift để đá bom.</li>
+      <li>Trên điện thoại: luôn cầm ngang máy, ngón trái kéo để chạy, ngón phải bấm đặt bom. Trên máy tính: phím mũi tên hoặc WASD để chạy, phím cách để đặt bom, phím K hoặc Shift để đá bom.</li>
       <li>Hết số hiệp, ai thắng nhiều hiệp nhất thì thắng ván; bằng nhau thì xét số người đã hạ. Vào giữa ván thì đấu từ hiệp sau.</li>
     </ol>
     <h3 className="comic text-[24px] mt-5 mb-2">Vật phẩm trong gạch</h3>
