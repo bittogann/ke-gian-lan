@@ -75,7 +75,7 @@ function think(s, p) {
   if (ball && (mates(p, ball) || seen[cellOf(s, ball)].n < 5 + p.dare * 2)) return firstStep(seen, cellOf(s, ball)) || p.face;
   const foes = s.boss ? body(s) : s.ps.filter((q) => free(q) && q !== p && !mates(p, q) && !fog(cellOf(s, q))).map((q) => cellOf(s, q));
   const mine = s.bombs.filter((b) => b.o === p.id).length;
-  const bomb = (i) => ({ n: 0, x: i % s.w, y: Math.floor(i / s.w), o: p.id, fuse: FUSE, r: p.fire, pi: !!p.pierce, v: 0, pass: [p.id] });
+  const bomb = (i) => ({ n: 0, x: i % s.w, y: Math.floor(i / s.w), o: p.id, fuse: FUSE, r: p.fire, pi: !!p.pierce, v: 0 });
   /** Đặt ở ô này thì được gì, và có chạy kịp không. */
   const worth = (i) => {
     const { cells, bricks } = rays(s, bomb(i));

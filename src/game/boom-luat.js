@@ -12,6 +12,8 @@ import { hits, roam, summon, wire, wound } from "./boom-trum.js";
 const FREE = 0; // ô trống
 const WALL = 1; // tường cứng
 const BRICK = 2; // gạch vỡ được
+const LATE = 6; // phím tới trễ vì mạng nghẽn thì được tính lùi nhiều nhất chừng này nhịp
+const BURNT = 3; // đứng trong lửa liền chừng này nhịp mới dính, để người vừa kịp bước ra không bị oan
 const LEFT = 0.9; // rời tâm quả bom chừng này là coi như đã bước ra hẳn
 
 /** Bốn góc. Hai góc đầu chéo nhau, để hai người thì đứng xa nhau. */
@@ -52,7 +54,7 @@ function arena(ids, { drop, roundSec, map, teams = null, boss = false }) {
   }
   const s = {
     w, h, map, t: 0, left: sec(roundSec), grid, hide, items: {}, bombs: [], no: 0, fl: {}, rings: 0, sp: null, nx: FIRST, fly: [],
-    ps: ids.map((id, i) => { const [x, y] = at[i]; return { id, team: teams ? teams[i] : null, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0, trap: 0, soft: false, by: -1, caught: 0, used: false, gone: false, u: 0, ready: 0 }; }),
+    ps: ids.map((id, i) => { const [x, y] = at[i]; return { id, team: teams ? teams[i] : null, x, y, d: 0, face: y > h / 2 ? 1 : 3, alive: true, ...BASE, inv: 0, ack: 0, since: 0, next: null, kills: 0, broke: 0, got: 0, self: 0, wait: 0, trap: 0, soft: false, by: -1, caught: 0, hot: 0, trail: [], used: false, gone: false, u: 0, ready: 0 }; }),
   };
   if (boss) { s.ps.forEach((p) => { p.team = 0; p.lives = LIVES[ids.length]; }); summon(s, ids.length); }
   return s;
@@ -101,11 +103,13 @@ function throwBomb(s, p, u, far) {
   s.toss = [...(s.toss || []), ["h", s.ps.indexOf(p), Math.round(u * 100), i]];
   return true;
 }
-/** Người p có bị chặn ở ô này không. Quả bom mình còn đang đứng lên thì chưa chặn. */
+/** Người p có đang đứng lên quả bom b không. Chỉ dựa vào khoảng cách, nên máy chủ và máy người chơi lúc nào cũng nghĩ giống nhau. */
+const onBomb = (p, b) => Math.abs(p.x - b.x) < LEFT && Math.abs(p.y - b.y) < LEFT;
+/** Người p có bị chặn ở ô này không. Quả bom mình còn đang đứng lên thì chưa chặn, bước ra hẳn rồi mới chặn. */
 function blocked(s, p, c, r) {
   if (cell(s, c, r)) return true;
   const b = bombAt(s, c, r);
-  return !!b && !b.pass.includes(p.id);
+  return !!b && !onBomb(p, b);
 }
 /**
  * Đi một đoạn dist theo hướng d. Người luôn nằm giữa một hàng hoặc một cột; muốn rẽ mà còn lệch thì tự trượt về giữa lối đi gần nhất,
@@ -159,10 +163,11 @@ function rays(s, b) {
 /** Đặt bom ở ô at mà máy người chơi thấy mình đang đứng, miễn là đúng sát chỗ họ đứng trên máy chủ; không thì ở ô đang đứng. */
 function putBomb(s, p, at = -1) {
   if (!p || !free(p)) return false;
-  const near = at >= 0 && Math.abs(p.x - (at % s.w)) < LEFT && Math.abs(p.y - Math.floor(at / s.w)) < LEFT;
+  // Tin đặt bom tới trễ vài nhịp thì người đó đã đi tiếp: vẫn đặt đúng ô họ nhìn thấy lúc bấm, không nhảy sang ô kế bên.
+  const near = at >= 0 && [[p.x, p.y], ...p.trail].some(([x, y]) => onBomb({ x, y }, { x: at % s.w, y: Math.floor(at / s.w) }));
   const c = near ? at % s.w : Math.round(p.x); const r = near ? Math.floor(at / s.w) : Math.round(p.y);
   if (cell(s, c, r) || bombAt(s, c, r) || s.bombs.filter((b) => b.o === p.id).length >= p.bomb) return false;
-  s.bombs.push({ n: ++s.no, x: c, y: r, o: p.id, fuse: FUSE, r: p.fire, pi: !!p.pierce, v: 0, pass: s.ps.filter((q) => q.alive && Math.abs(q.x - c) < LEFT && Math.abs(q.y - r) < LEFT).map((q) => q.id) });
+  s.bombs.push({ n: ++s.no, x: c, y: r, o: p.id, fuse: FUSE, r: p.fire, pi: !!p.pierce, v: 0 });
   return true;
 }
 /** Đá quả bom ngay trước mặt, hoặc quả đang đứng lên. */
@@ -173,7 +178,6 @@ function kickBomb(s, p) {
   const b = [bombAt(s, c + dx, r + dy), bombAt(s, c, r)].find((x) => x && !x.v && open(s, x, p.face));
   if (!b) return false;
   b.v = p.face;
-  b.pass = [];
   return true;
 }
 /** Quả bom có trượt được sang ô kế theo hướng d không. */
@@ -183,12 +187,22 @@ function open(s, b, d) {
   return !cell(s, c, r) && !s.bombs.some((x) => x !== b && Math.abs(x.x - c) < 0.95 && Math.abs(x.y - r) < 0.95) && !s.ps.some((p) => p.alive && Math.abs(p.x - c) < 0.95 && Math.abs(p.y - r) < 0.95);
 }
 
-/** Ghi hướng đi mới. n: số thứ tự của máy gửi; held: máy đó đã giữ hướng cũ bao nhiêu nhịp, để máy chủ giữ đúng bấy nhiêu. */
-function steer(p, n, d, held) {
+/**
+ * Ghi hướng đi mới. n: số thứ tự của máy gửi; held: máy đó đã giữ hướng cũ bao nhiêu nhịp, để máy chủ giữ đúng bấy nhiêu.
+ * Phím tới trễ thì lùi về chỗ đứng lúc bấm rồi đi lại theo hướng mới, nên máy chủ khớp với máy người chơi chứ không kéo họ giật lại.
+ */
+function steer(s, p, n, d, held) {
   if (p.next) apply(p, p.next);
   // Tới sớm hơn vì mạng nhanh chậm khác nhau: đợi thêm nhiều nhất hai nhịp.
-  const wait = Math.min(2, Math.max(0, held - p.since));
-  if (wait) p.next = { n, d, wait }; else apply(p, { n, d });
+  const wait = p.d ? Math.min(2, Math.max(0, held - p.since)) : 0; // đang đứng yên thì đi luôn
+  if (wait) { p.next = { n, d, wait }; return; }
+  let late = Math.min(LATE, p.trail.length, Math.max(0, p.since - Math.max(0, held)));
+  const solid = ([x, y]) => cell(s, Math.floor(x), Math.floor(y)) || cell(s, Math.ceil(x), Math.ceil(y));
+  while (late && solid(p.trail[late - 1])) late--; // chỗ cũ vừa mọc gạch lại thì không lùi vào đó
+  if (late) [p.x, p.y] = p.trail[late - 1];
+  apply(p, { n, d });
+  p.trail = p.trail.slice(late);
+  for (; p.since < late; p.since++) { p.trail.unshift([p.x, p.y]); move(s, p, d, paceOf(p.speed)); }
 }
 function apply(p, { n, d }) { p.d = d; p.ack = n; p.since = 0; p.next = null; }
 
@@ -205,7 +219,7 @@ function step(s) {
   for (const p of s.ps) {
     if (p.next && --p.next.wait < 0) apply(p, p.next);
     p.since++;
-    if (free(p)) move(s, p, p.d, paceOf(p.speed));
+    if (free(p)) { p.trail.unshift([p.x, p.y]); p.trail.length = Math.min(LATE, p.trail.length); move(s, p, p.d, paceOf(p.speed)); } else p.trail = [];
   }
   if (s.boss) roam(s, ev); else special(s, ev);
   // Bom ném từ ngoài vào vừa chạm đất.
@@ -213,7 +227,7 @@ function step(s) {
     if (s.t < f.at) return true;
     const c = f.i % s.w; const r = Math.floor(f.i / s.w);
     if (cell(s, c, r) || bombAt(s, c, r)) ev.push(["q", f.i]);
-    else s.bombs.push({ n: ++s.no, x: c, y: r, o: f.o, g: 1, fuse: FUSE, r: GHOST.fire, pi: false, v: 0, pass: s.ps.filter((q) => q.alive && Math.abs(q.x - c) < LEFT && Math.abs(q.y - r) < LEFT).map((q) => q.id) });
+    else s.bombs.push({ n: ++s.no, x: c, y: r, o: f.o, g: 1, fuse: FUSE, r: GHOST.fire, pi: false, v: 0 });
     return false;
   });
   // Tường lửa khép thêm một vòng: thiêu gạch và đồ trong vòng đó.
@@ -237,7 +251,6 @@ function step(s) {
         if (Math.abs(b[a] - Math.round(b[a])) < 1e-6) b[a] = Math.round(b[a]);
       }
     }
-    b.pass = b.pass.filter((id) => { const p = s.ps.find((q) => q.id === id); return p?.alive && Math.abs(p.x - b.x) < LEFT && Math.abs(p.y - b.y) < LEFT; });
   }
   Object.keys(s.fl).forEach((i) => { if (s.fl[i].t <= s.t) delete s.fl[i]; });
 
@@ -279,6 +292,8 @@ function step(s) {
   s.ps.forEach((p, k) => {
     if (!p.alive) return;
     if (inferno(p) && s.t >= p.inv) {
+      if (!p.trap && ++p.hot < BURNT) return;
+      p.hot = 0;
       if (p.shield && !p.trap) { p.shield = 0; p.inv = s.t + SAFE; ev.push(["s", k], stat(p, k)); } else out.push([k, p.trap ? p.by : -1, 2]);
       return;
     }
@@ -291,12 +306,15 @@ function step(s) {
       else if (s.t >= p.trap) { if (slips(s, p)) { if (s.boss) p.lives--; else if (!p.soft) p.used = true; release(s, k, -1, ev); } else out.push([k, p.by, 0]); }
       return;
     }
-    const f = s.boss && hits(s, p) ? { o: [""] } : s.fl[cellOf(s, p)];
-    if (!f || s.t < p.inv) return;
+    const hit = s.boss ? hits(s, p) : 0; // 2: chạm vào trùm, dính ngay; 1: đòn giáng xuống sàn, tính như lửa
+    const f = hit ? { o: [""] } : s.fl[cellOf(s, p)];
+    if (!f || s.t < p.inv) { p.hot = 0; return; }
     // Chủ của lửa: mã người chơi, có dấu ~ đứng trước là bom ném từ ngoài vào, rỗng là lửa của bản đồ.
     const who = (o) => s.ps.find((x) => x.id === o.replace("~", ""));
     const from = f.o.filter((o) => !mates(p, who(o)));
-    if (!from.length) return;
+    if (!from.length) { p.hot = 0; return; }
+    if (hit < 2 && ++p.hot < BURNT) return;
+    p.hot = 0;
     if (p.shield) { p.shield = 0; p.inv = s.t + SAFE; ev.push(["s", k], stat(p, k)); return; }
     const own = from.filter((o) => o && o[0] !== "~").map(who).filter(Boolean);
     const by = s.ps.indexOf(own.find((q) => q !== p) || own[0]); // trúng cả lửa của mình lẫn của đối thủ thì tính cho đối thủ
@@ -334,8 +352,8 @@ const cm = (v) => Math.round(v * 1000);
 /** Hai số cuối chỉ có khi cần: đang bị nhốt thì [còn mấy nhịp, có tự thoát được không]; ở ngoài bàn thì [chỗ đứng, còn mấy nhịp mới được ném]. */
 const line = (s, p) => [cm(p.x), cm(p.y), p.face, (p.alive ? 1 : 0) + (s.t < p.inv ? 2 : 0) + (p.d ? 4 : 0) + (p.trap ? 8 : 0) + (!p.alive && !p.gone ? 16 : 0), p.ack, p.since,
   ...(p.trap ? [p.trap - s.t, slips(s, p) ? 1 : 0] : !p.alive && !p.gone ? [Math.round(p.u * 100), Math.max(0, p.ready - s.t)] : [])];
-const bombLine = (s, b) => [b.n, cm(b.x), cm(b.y), s.ps.findIndex((p) => p.id === b.o), b.fuse, b.pass.map((id) => s.ps.findIndex((p) => p.id === id))];
+const bombLine = (s, b) => [b.n, cm(b.x), cm(b.y), s.ps.findIndex((p) => p.id === b.o), b.fuse];
 const pack = (s, e) => ({ t: s.t, l: s.left, p: s.ps.map((p) => line(s, p)), b: s.bombs.map((b) => bombLine(s, b)), e, ...(s.boss && { z: wire(s) }) });
 const whole = (s) => ({ ...pack(s, []), w: s.w, h: s.h, m: s.map, sp: s.sp, ...(s.boss && { zz: { max: s.boss.max, marks: s.boss.marks } }), g: s.grid.join(""), i: Object.entries(s.items).map(([i, k]) => [Number(i), k]), ids: s.ps.map((p) => p.id), tm: s.boss || s.ps[0]?.team === null ? null : s.ps.map((p) => p.team), c: s.ps.map((p) => STATS.map((x) => p[x])) });
 
-export { BRICK, FREE, STATS, WALL, aim, arena, bombAt, blocked, cell, cellOf, free, kickBomb, mates, lap, move, pack, perch, putBomb, rays, ringOf, ringsAt, step, steer, throwBomb, whole };
+export { BRICK, BURNT, FREE, STATS, WALL, aim, arena, bombAt, blocked, cell, cellOf, free, kickBomb, mates, lap, move, pack, perch, putBomb, rays, ringOf, ringsAt, step, steer, throwBomb, whole };

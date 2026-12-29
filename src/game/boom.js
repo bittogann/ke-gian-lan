@@ -12,7 +12,7 @@ import { drive } from "./boom-bot.js";
 import { rnd } from "./config.js";
 import { Table, titler } from "./table.js";
 
-const SCHEMA = "boom-4";
+const SCHEMA = "boom-5";
 const playing = (phase) => ["COUNT", "FIGHT", "SCORE"].includes(phase);
 const fresh = () => ({ inGame: true, isAlive: true, revealed: false, left: false, role: null, word: null, ready: false, hits: 0, gain: 0, won: false, pts: 0, rounds: 0, st: { kills: 0, broke: 0, got: 0, self: 0 } });
 
@@ -134,7 +134,7 @@ class BoomEngine extends Table {
       return null;
     }
     if (!free(p)) return null; // đang bị nhốt trong bóng
-    if (Array.isArray(d.i) && d.i.every(Number.isInteger) && d.i[0] > (p.next?.n ?? p.ack) && d.i[1] >= 0 && d.i[1] < 5) steer(p, d.i[0], d.i[1], d.i[2] || 0);
+    if (Array.isArray(d.i) && d.i.every(Number.isInteger) && d.i[0] > (p.next?.n ?? p.ack) && d.i[1] >= 0 && d.i[1] < 5) steer(this.s, p, d.i[0], d.i[1], d.i[2] || 0);
     if (Number.isInteger(d.b) && d.b > 0) putBomb(this.s, p, d.b - 1);
     if (d.q) kickBomb(this.s, p);
     return null; // kết quả nằm trong gói của nhịp kế tiếp
@@ -248,7 +248,7 @@ class BoomEngine extends Table {
 
   /* Ra, vào, rớt mạng */
   drop(id) { super.drop(id); const p = this.s?.ps.find((x) => x.id === id); if (p) Object.assign(p, { d: 0, next: null }); }
-  back(id) { super.back(id); const p = this.s?.ps.find((x) => x.id === id); if (p) Object.assign(p, { ack: 0, since: 0, next: null, d: 0 }); }
+  back(id) { super.back(id); const p = this.s?.ps.find((x) => x.id === id); if (p) Object.assign(p, { ack: 0, since: 0, trail: [], next: null, d: 0 }); }
   kill(p) {
     Object.assign(p, { isAlive: false, left: true });
     this.note(`${p.name} đã rời ván.`);

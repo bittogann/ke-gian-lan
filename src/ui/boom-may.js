@@ -3,14 +3,13 @@
  * Chỉ có một bàn cho cả trang. Gói tin từ máy chủ vào thẳng receive(), không qua React. Màn hình gọi frame() mỗi khung hình.
  *
  * Nhân vật của mình đi ngay khi bấm, bằng đúng hàm move() của máy chủ. Mỗi lần đổi hướng gửi kèm số thứ tự và số nhịp đã giữ hướng cũ,
- * nên máy chủ đi lại đúng như vậy; lệch thì lấy vị trí của máy chủ rồi đi lại những nhịp sau đó. Người khác hiện trễ khoảng 0,1 giây cho mượt.
+ * nên máy chủ đi lại đúng như vậy, kể cả khi phím tới trễ một chút; lệch thì lấy vị trí của máy chủ rồi đi lại những nhịp sau đó. Người khác hiện trễ khoảng 0,1 giây cho mượt.
  * Máy chủ mới là nơi quyết định nổ trúng ai.
  */
 import { STATS, aim, bombAt, cell, lap, move, perch } from "../game/boom-luat.js";
 import { FUSE, GHOST, TICK, paceOf } from "../game/boom-config.js";
 
-const GHOST_MS = 700; // quả bom vừa bấm hiện ngay, chờ máy chủ xác nhận trong chừng này
-const LEFT = 0.9; // giống boom-luat.js: xa tâm bom chừng này là đã bước ra
+const GHOST_MS = 1000; // quả bom vừa bấm hiện ngay, chờ máy chủ xác nhận trong chừng này
 const TELL_MS = 150; // đứng ngoài bàn mà đi thì báo chỗ mới thưa thôi, vì không ảnh hưởng gì tới trận đấu
 const KEEP = 120; // nhớ bao nhiêu nhịp đi của mình
 
@@ -47,7 +46,7 @@ const Boom = {
       const fresh = d.k !== this.k;
       this.k = d.k;
       this.s = { w: a.w, h: a.h, map: a.m, teams: a.tm || null, grid: Array.from(a.g, Number), bombs: [], ids: a.ids, stats: a.c, alive: a.p.map((p) => !!(p[3] & 1)), items: Object.fromEntries(a.i), left: a.l, traps: [], outs: [], sp: a.sp || null, boss: a.zz ? { ...a.zz } : null, lives: [], fly: [], key: fresh ? d.k : `${d.k}|${now}` };
-      Object.assign(this, { snaps: [], ghosts: [], off: null, late: 0, fx: [], passed: {}, out: null });
+      Object.assign(this, { snaps: [], ghosts: [], off: null, late: 0, clock: null, gap: null, shown: null, last: null, was: false, slip: [0, 0], fx: [], out: null });
       this.sit();
       this.snap(a, now);
       this.onChange();
@@ -95,10 +94,9 @@ const Boom = {
     if (this.snaps.length > 12) this.snaps.shift();
     this.ghosts = this.ghosts.filter((g) => {
       const real = d.b.find((b) => b[3] === this.seat && Math.round(b[1] / 1000) === g.x && Math.round(b[2] / 1000) === g.y);
-      if (real) this.passed[real[0]] = !g.pass.length;
       return !real && now - g.at < GHOST_MS;
     });
-    s.bombs = d.b.map(([n, x, y, o2, fuse, pass]) => ({ n, x: x / 1000, y: y / 1000, o: s.ids[o2], fuse, pass: pass.includes(this.seat) && !this.passed[n] ? [this.me] : [] }));
+    s.bombs = d.b.map(([n, x, y, o2, fuse]) => ({ n, x: x / 1000, y: y / 1000, o: s.ids[o2], fuse }));
     if (this.seat >= 0) this.settle(d.p[this.seat]);
   },
 
@@ -107,42 +105,56 @@ const Boom = {
   settle([x, y, face, f, ack, since]) {
     const at = { x: x / 1000, y: y / 1000 };
     const m = this.mine;
-    const restart = () => { this.mine = { id: this.me, ...at, face, d: f & 4 ? face : 0, L: 0, start: { [ack]: -since }, turned: -since, hist: [{ ...at, face, d: 0 }], dx: 0, dy: 0, acc: 0 }; this.n = Math.max(this.n, ack); };
+    const restart = () => { this.shown = null; this.mine = { id: this.me, ...at, face, d: f & 4 ? face : 0, L: 0, start: { [ack]: -since }, turned: -since, hist: [{ ...at, face, d: 0 }], dx: 0, dy: 0, acc: 0 }; this.n = Math.max(this.n, ack); };
     if (!m) { restart(); return; }
     if (!(f & 1) || f & 8) { Object.assign(m, at, { d: 0, dx: 0, dy: 0, shut: true }); return; }
     if (m.shut) { restart(); return; } // vừa ra khỏi bóng
-    // Máy chủ chưa nhận được lần đổi hướng kế tiếp thì vẫn đang giữ hướng cũ quá lâu: so ở đúng lúc mình đổi hướng, đừng kéo mình lùi lại.
+    // Máy chủ chưa nhận được lần đổi hướng kế tiếp nên còn đi quá theo hướng cũ: lát nữa nó tự tính lùi, giờ so thì chỉ kéo mình giật lại.
     const next = Math.min(...Object.entries(m.start).filter(([n]) => n > ack).map(([, L]) => L));
-    const i = m.start[ack] === undefined ? Infinity : Math.min(m.start[ack] + since, next);
+    const i = m.start[ack] === undefined ? Infinity : m.start[ack] + since;
     const old = { x: m.x + m.dx, y: m.y + m.dy };
+    if (i !== Infinity) this.gap = this.snaps[this.snaps.length - 1].t - i; // nhịp máy chủ trừ nhịp máy mình
+    if (i > next) { if (i > next + 40) { restart(); this.ease(old); } return; } // hai giây mà vẫn chưa nhận thì coi như mất tin
     if (i > m.L && i < m.L + 4) { while (m.L < i) this.stride(); this.ease(old); } // máy chủ nhanh hơn vài nhịp: đi theo cho kịp
     if (i > m.L || i < m.L - KEEP + 2) { restart(); this.ease(old); return; } // máy mình vừa ngủ dậy, hoặc máy chủ vừa nạp lại bàn đấu
     const was = m.hist[m.hist.length - 1 - (m.L - i)];
     if (!was || Math.abs(was.x - at.x) + Math.abs(was.y - at.y) < 0.02) return;
     Object.assign(m, at);
-    m.hist = m.hist.slice(0, m.hist.length - (m.L - i)).concat(m.hist.slice(m.hist.length - (m.L - i)).map(({ d }) => { move(this.world(), m, d, this.pace()); return { x: m.x, y: m.y, face: m.face, d }; }));
+    m.hist = m.hist.slice(0, m.hist.length - (m.L - i)).concat(m.hist.slice(m.hist.length - (m.L - i)).map(({ d }, j) => { move(this.world(i + 1 + j), m, d, this.pace()); return { x: m.x, y: m.y, face: m.face, d }; }));
     m.hist[m.hist.length - 1 - (m.L - i)] = { ...was, ...at };
     this.ease(old);
     this.fixes = (this.fixes || 0) + 1;
   },
   /** Chỗ đang hiện trên màn hình trượt dần về chỗ đúng, không nhảy cóc. */
   ease(old) { const m = this.mine; m.dx = old.x - m.x; m.dy = old.y - m.y; if (Math.abs(m.dx) + Math.abs(m.dy) > 1.6) { m.dx = 0; m.dy = 0; } },
-  world() { const { s } = this; return { w: s.w, h: s.h, grid: s.grid, bombs: this.ghosts.length ? [...s.bombs, ...this.ghosts] : s.bombs }; },
+  /** Bàn đấu ở nhịp L của máy mình: quả bom nào tới lúc đó đã nổ thì không còn chặn đường. */
+  world(L = this.mine.L) {
+    const { s } = this;
+    const ahead = this.gap === null ? 0 : L + this.gap - this.snaps[this.snaps.length - 1].t;
+    const bombs = s.bombs.filter((b) => b.fuse >= ahead);
+    return { w: s.w, h: s.h, grid: s.grid, bombs: this.ghosts.length ? [...bombs, ...this.ghosts] : bombs };
+  },
   pace() { return paceOf(this.stats.speed); },
   /** Hướng đang giữ; also: hướng phụ khi giữ chéo: hướng chính bị chặn thì đi hướng phụ, tới ngã rẽ tự rẽ. */
-  steer(d, also = 0) { this.want = [d, also]; },
+  steer(d, also = 0) {
+    const m = this.mine;
+    // Đang đứng yên mà bấm thì đi ngay ở khung hình tới, không đợi hết nhịp. Chạm rất nhanh rồi buông cũng nhích được một nhịp.
+    if (d && m && !m.d && !this.want[0]) { m.acc = TICK; this.tap = d; }
+    this.want = [d, also];
+  },
   /** Đi một nhịp. */
   stride() {
     const m = this.mine;
-    const w = this.world();
+    const w = this.world(m.L + 1);
     let [d, also] = this.want;
+    if (!d && this.tap && !m.d) d = this.tap;
+    this.tap = 0;
     if (d && also) { const t = { ...m }; move(w, t, d, this.pace()); if (Math.abs(t.x - m.x) + Math.abs(t.y - m.y) < 1e-4) d = also; }
     if (d !== m.d) this.turn(d);
     m.L++;
     move(w, m, d, this.pace());
     m.hist.push({ x: m.x, y: m.y, face: m.face, d });
     if (m.hist.length > KEEP) m.hist.shift();
-    for (const b of [...this.s.bombs, ...this.ghosts]) if (b.pass.length && (Math.abs(b.x - m.x) >= LEFT || Math.abs(b.y - m.y) >= LEFT)) { b.pass = []; if (b.n > 0) this.passed[b.n] = true; }
   },
   turn(d) {
     const m = this.mine;
@@ -152,14 +164,15 @@ const Boom = {
     delete m.start[this.n - 60];
   },
   /** Buông hết ngay: ẩn trang, mất tiêu điểm. */
-  halt() { this.want = [0, 0]; if (this.on && this.live && this.mine?.d) this.turn(0); },
+  halt() { this.want = [0, 0]; this.tap = 0; if (this.on && this.live && this.mine?.d) this.turn(0); },
   /** Đặt bom ở ô đang đứng. Trả về true nếu đặt được, để màn hình phát tiếng ngay. */
   drop(now = performance.now()) {
     if (!this.on || !this.live || !this.mine) return false;
     const { mine: m, s } = this;
-    const x = Math.round(m.x); const y = Math.round(m.y); const w = this.world();
+    const at = this.shown || m; // ô người chơi đang nhìn thấy mình đứng, không phải ô sắp tới
+    const x = Math.round(at.x); const y = Math.round(at.y); const w = this.world();
     if (cell(w, x, y) || bombAt(w, x, y) || w.bombs.filter((b) => b.o === this.me).length >= this.stats.bomb) return false;
-    this.ghosts.push({ n: -now, x, y, o: this.me, fuse: FUSE, pass: [this.me], at: now });
+    this.ghosts.push({ n: -now, x, y, o: this.me, fuse: FUSE, at: now });
     this.send({ k: this.k, b: y * s.w + x + 1 });
     return true;
   },
@@ -208,7 +221,12 @@ const Boom = {
       while (m.acc >= TICK) { m.acc -= TICK; this.stride(); }
     }
     if (this.out && this.on && this.outside) this.prowl(now, Math.min(dt, 200));
-    const T = (now - this.off) / TICK - 1.6 - Math.min(4, this.late / TICK);
+    // Đồng hồ để hiện người khác chỉ chạy tới, nhanh chậm một chút cho kịp mạng, không bao giờ lùi: lùi thì họ giật ngược lại.
+    const goal = (now - this.off) / TICK - 1.6 - Math.min(4, this.late / TICK);
+    const gap = this.clock === null ? 99 : goal - this.clock;
+    if (gap > 8 || gap < -12) this.clock = goal; else this.clock += (dt / TICK) * Math.max(0.6, Math.min(1.5, 1 + (gap - dt / TICK) * 0.25));
+    this.clock = Math.min(this.clock, snaps[snaps.length - 1].t); // hết tin thì đứng đợi, có tin lại thì đi tiếp từ đó
+    const T = this.clock;
     let i = snaps.length - 1;
     while (i > 0 && snaps[i - 1].t > T) i--;
     const b = snaps[i]; const a = snaps[Math.max(0, i - 1)];
@@ -220,10 +238,18 @@ const Boom = {
       const p = ps[this.seat];
       if (this.on && this.live && m.hist.length > 1) {
         const v = m.hist[m.hist.length - 1]; const u = m.hist[m.hist.length - 2]; const q = Math.min(1, m.acc / TICK);
-        const fade = Math.exp(-dt / 70);
+        const fade = Math.exp(-dt / 100);
         m.dx *= fade; m.dy *= fade;
-        Object.assign(p, { x: u.x + (v.x - u.x) * q + m.dx, y: u.y + (v.y - u.y) * q + m.dy, face: v.face, walk: Math.abs(v.x - u.x) + Math.abs(v.y - u.y) > 1e-4 });
+        this.shown = { x: u.x + (v.x - u.x) * q, y: u.y + (v.y - u.y) * q };
+        Object.assign(p, { x: this.shown.x + m.dx, y: this.shown.y + m.dy, face: v.face, walk: Math.abs(v.x - u.x) + Math.abs(v.y - u.y) > 1e-4 });
       }
+      // Vừa bị nhốt, bị loại hoặc vừa thoát ra: trượt tới chỗ máy chủ báo, không nhảy.
+      const mode = this.on && this.live;
+      if (this.last && mode !== this.was) this.slip = [this.last.x - p.x, this.last.y - p.y];
+      if (Math.abs(this.slip[0]) + Math.abs(this.slip[1]) > 1.6) this.slip = [0, 0];
+      this.was = mode;
+      p.x += this.slip[0]; p.y += this.slip[1]; this.last = { x: p.x, y: p.y };
+      this.slip = this.slip.map((v) => v * Math.exp(-dt / 80));
     }
     const from = new Map(a.b.map((x) => [x[0], x]));
     const still = new Set(s.bombs.map((x) => x.n));

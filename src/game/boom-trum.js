@@ -83,7 +83,7 @@ function strike(s, ev, { fx, cells }) {
     return;
   }
   crush(s, ev, cells);
-  if (fx === "lua") burn(s, ev, cells); else { s.slam.push(...cells); ev.push(["y", cells, fx]); }
+  if (fx === "lua") burn(s, ev, cells); else { s.slam.push(...cells.map((i) => [i, s.t + 3])); ev.push(["y", cells, fx]); }
 }
 const begin = (s, z, act, dur) => { z.act = act; z.at = s.t; z.end = s.t + dur; };
 /** Đi thêm một nhịp trong các lối rộng ba ô. turn(): chọn hướng mỗi khi tới giữa ô. Trả về false nếu bị chặn. */
@@ -248,7 +248,7 @@ const tailOf = (z) => (z.path.length ? Array.from({ length: 7 }, (_, i) => z.pat
 /** Một nhịp của trùm và đàn con. */
 function roam(s, ev) {
   const z = s.boss;
-  s.slam = [];
+  s.slam = s.slam.filter(([, end]) => end > s.t); // đòn còn hiệu lực ba nhịp, ai kịp bước ra ngay thì thoát
   if (z.hp <= 0) return;
   const due = z.marks.filter((m) => m.at <= s.t);
   z.marks = z.marks.filter((m) => m.at > s.t);
@@ -264,15 +264,15 @@ function roam(s, ev) {
     move(s, k, k.d, 1.9 / 20);
   }
 }
-/** Trùm hoặc đồ của trùm có chạm trúng người p không. */
+/** 2: người p đang chạm vào trùm hoặc đồ của trùm. 1: đang đứng trong đòn vừa giáng. 0: không sao. */
 function hits(s, p) {
   const z = s.boss; const at = cellOf(s, p);
-  if (s.slam.includes(at)) return true;
-  if (z.hp <= 0) return false;
+  const slam = s.slam.some(([i]) => i === at) ? 1 : 0;
+  if (z.hp <= 0) return slam;
   const near = (x, y, r) => Math.abs(p.x - x) < r && Math.abs(p.y - y) < r;
-  if (!away(z) && !soft(z) && z.act !== "chao" && near(z.x, z.y, 1.3)) return true;
-  if (!soft(z) && tailOf(z).some(([x, y]) => near(x, y, 0.8))) return true;
-  return z.kids.some((k) => near(k.x, k.y, 0.6)) || z.arms.some((a) => armCells(s, a).includes(at));
+  if (!away(z) && !soft(z) && z.act !== "chao" && near(z.x, z.y, 1.3)) return 2;
+  if (!soft(z) && tailOf(z).some(([x, y]) => near(x, y, 0.8))) return 2;
+  return z.kids.some((k) => near(k.x, k.y, 0.6)) || z.arms.some((a) => armCells(s, a).includes(at)) ? 2 : slam;
 }
 const armCells = (s, a) => beam(s, a.c, a.r, a.d, 0, 0, a.n - 1);
 /** Các ô mà lửa quét tới thì trùm mất máu. */

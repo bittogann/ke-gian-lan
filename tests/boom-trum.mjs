@@ -13,7 +13,7 @@ const field = (map, n = 1) => arena(Array.from({ length: n }, (_, i) => `p${i}`)
 /** Cho trùm đứng yên ở việc act, không ai chết. */
 const still = (s, act) => Object.assign(s.boss, { act, at: s.t, end: s.t + 9999, marks: [], path: [], kids: [], arms: [] });
 /** Đặt một quả bom sắp nổ sát thân trùm. */
-const hitBoss = (s, n = 1) => { for (let i = 0; i < n; i++) s.bombs.push({ n: ++s.no, x: s.boss.x - 2, y: s.boss.y + i - 1, o: "p0", fuse: 1, r: 2, pi: false, v: 0, pass: [] }); return step(s); };
+const hitBoss = (s, n = 1) => { for (let i = 0; i < n; i++) s.bombs.push({ n: ++s.no, x: s.boss.x - 2, y: s.boss.y + i - 1, o: "p0", fuse: 1, r: 2, pi: false, v: 0 }); return step(s); };
 const solo = (mode = "boss", names = ["An"], more = {}) => { const g = openGame("boom", null, "ABCDE"); names.forEach((name) => g.addPlayer({ name })); g.act(g.g.players[0].id, "SETTINGS", { mode, ...more }); g.act(g.g.players[0].id, "START"); return g; };
 const fight = (g) => { now += 3001; g.tick(now); };
 const beat = (g) => { now += TICK; g.beat(now); };
@@ -59,7 +59,7 @@ const tests = {
   },
   "Lửa của trùm và bom của người khác: trùm không tự đau, đồng đội không hại nhau"() {
     const s = field("mui-ne", 2); still(s, "nghi"); const [p, q] = s.ps; Object.assign(p, { x: 0, y: 4 }); Object.assign(q, { x: 0, y: 5 }); s.grid.fill(0);
-    s.bombs.push({ n: 1, x: 0, y: 6, o: "p0", fuse: 1, r: 3, pi: false, v: 0, pass: [] }); step(s); must(p.trap && !q.trap, "sai người bị nhốt");
+    s.bombs.push({ n: 1, x: 0, y: 6, o: "p0", fuse: 1, r: 3, pi: false, v: 0 }); for (let i = 0; i < 3; i++) step(s); must(p.trap && !q.trap, "sai người bị nhốt");
   },
   "Trúng đòn thì bị nhốt, không ai cứu mất một mạng, hết mạng thì bị loại; đồng đội cứu thì không mất"() {
     const s = field("ha-long"); still(s, "ngoi"); const [p] = s.ps; const all = p.lives; must(all === LIVES[1], "sai số mạng");
@@ -69,7 +69,7 @@ const tests = {
   "Trùm giẫm vỡ đồ, đồ giấu bên trong rơi ra; bom chặn được đàn con"() {
     let fell = 0; for (let k = 0; k < 12; k++) { const s = field("tay-bac"); s.ps[0].lives = 1e6; for (let i = 0; i < 700; i++) fell += step(s).filter((e) => e[0] === "i").length; must(Object.keys(s.hide).every((i) => s.grid[i] === BRICK), "đồ giấu bị bỏ quên"); } must(fell > 0, "không rơi đồ nào");
     const s = field("mui-ne"); still(s, "nghi"); s.grid.fill(WALL); for (let x = 0; x < 6; x++) s.grid[x] = 0; Object.assign(s.ps[0], { x: 0, y: 0, d: 0 });
-    s.boss.kids = [{ n: 1, id: "~con", x: 5, y: 0, d: 0, face: 3 }]; s.bombs.push({ n: 1, x: 2, y: 0, o: "p0", fuse: 9999, r: 1, pi: false, v: 0, pass: [] });
+    s.boss.kids = [{ n: 1, id: "~con", x: 5, y: 0, d: 0, face: 3 }]; s.bombs.push({ n: 1, x: 2, y: 0, o: "p0", fuse: 9999, r: 1, pi: false, v: 0 });
     for (let i = 0; i < 200; i++) step(s); must(s.boss.kids[0].x >= 3 && !s.ps[0].trap, "đi xuyên bom"); s.bombs[0].fuse = 1; s.bombs[0].r = 4; s.boss.kids[0].x = 4; step(s); must(!s.boss.kids.length, "con không chết vì lửa");
   },
   "Một mình mở được ván đánh boss, chế độ khác thì không"() {
