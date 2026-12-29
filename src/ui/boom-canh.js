@@ -415,3 +415,4 @@ function snap({ boss, act, bom, near, body, turn = 0.35, ...who }, px = 240) {
 }
 
 window.KGL_BOOM = { BoomScene, snap };
+export { Pool, base, bubble, decal, heat, puff, snap, spark };

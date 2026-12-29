@@ -24,7 +24,7 @@ const hue = (view, p) => (duo(view) ? TEAMS[p.team]?.color : SHIRTS[Boom.s ? Boo
 
 /** Trận đấu luôn nằm ngang. Điện thoại đang đứng (thường vì khóa xoay) thì cả khung game tự nằm ngang, người chơi chỉ việc cầm ngang máy. */
 const upright = () => window.innerHeight > window.innerWidth && window.matchMedia("(pointer:coarse)").matches;
-function useLie() {
+export function useLie() {
   const [lie, setLie] = useState(upright);
   useLayoutEffect(() => {
     const look = () => setLie(upright());
@@ -40,7 +40,7 @@ function useLie() {
   return lie;
 }
 
-const STYLE = `
+export const STYLE = `
 .kgl.lie{inset:auto;top:0;left:100vw;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
 .boom{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .boom .boom-tag{position:absolute;left:0;top:0;will-change:transform;white-space:nowrap;font-size:11px;line-height:15px;font-weight:800;padding:0 6px;border-radius:9px;color:#fff;border:2px solid #0B0B0F}

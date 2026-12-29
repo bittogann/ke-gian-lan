@@ -87,7 +87,7 @@ export class Room extends DurableObject {
     if (game.soft) this.later(); else this.store();
     this.broadcast();
     const up = game.unveil?.(); // bức tranh vừa được đưa ra cho cả phòng
-    if (up) this.sockets().forEach((ws) => { if (ws.deserializeAttachment()?.id) send(ws, { t: "LIVE", d: up }); });
+    if (up) this.sockets().forEach((ws) => { const { id } = ws.deserializeAttachment() || {}; if (id) send(ws, { t: "LIVE", d: game.lens ? game.lens(id, up) : up }); });
     this.publish();
     if (r.pending.length) this.ctx.waitUntil(this.settle());
     this.run();
@@ -135,7 +135,8 @@ export class Room extends DurableObject {
     await this.guard("tick", () => { d = this.game.beat(now); });
     if (d) {
       const text = JSON.stringify({ t: "LIVE", d });
-      this.sockets().forEach((ws) => { if (ws.deserializeAttachment()?.id) try { ws.send(text); } catch { /* kết nối đang đóng */ } });
+      // Trò có bí mật thì lens() trả về gói riêng cho người không được biết hết.
+      this.sockets().forEach((ws) => { const { id } = ws.deserializeAttachment() || {}; if (!id) return; const own = this.game?.lens ? this.game.lens(id, d) : d; try { ws.send(own === d ? text : JSON.stringify({ t: "LIVE", d: own })); } catch { /* kết nối đang đóng */ } });
     }
     if (this.game?.dirty) await this.commit();
     else if (this.r && !(now - this.keptAt < KEEP_MS)) { this.keptAt = now; this.store(); }

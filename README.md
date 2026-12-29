@@ -1,6 +1,6 @@
 # Kẻ Gian Lận
 
-Game tiệc tùng online tiếng Việt, gồm bốn game: Gián Điệp, Ma Sói, Họa Sĩ Tay Mơ (vẽ và đoán) và Đặt Boom (đặt bom 2.5D). Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
+Game tiệc tùng online tiếng Việt, gồm năm game: Gián Điệp, Ma Sói, Họa Sĩ Tay Mơ (vẽ và đoán), Đặt Boom (đặt bom 2.5D) và BitParty (20 trò ngắn). Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
 
 ## Cấu trúc: đổi tính năng thì sửa ở đâu
 
@@ -22,6 +22,7 @@ Bốn game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 | Ma Sói | `src/game/wolf.js`, `wolf-config.js` | `src/ui/MaSoi.jsx`, hình các vai ở `src/ui/vai.jsx` |
 | Họa Sĩ Tay Mơ | `src/game/draw.js`, `draw-config.js` | `src/ui/HoaSi.jsx`, bảng vẽ ở `src/ui/bang-ve.js` |
 | Đặt Boom | `src/game/boom.js`, bàn đấu `boom-luat.js`, bot `boom-bot.js`, boss `boom-trum.js`, số liệu `boom-config.js` | `src/ui/DatBoom.jsx`, cảnh 2.5D `src/ui/boom-canh.js`, các bản đồ `src/ui/boom-map.js`, nhân vật và áo `src/ui/boom-nguoi.js`, bom mua bằng xu `src/ui/boom-bom.js`, ảnh cho cửa hàng `src/ui/boom-anh.jsx`, boss `src/ui/boom-trum.js`, khối dựng hình `src/ui/boom-hinh.js`, đường mạng nhanh `src/ui/boom-may.js` |
+| BitParty | `src/game/bit.js`, luật `bit-luat.js` và `bit-tro.js`, bot `bit-bot.js`, gói tin `bit-mang.js`, số liệu `bit-config.js` | `src/ui/BitParty.jsx`, cảnh 2.5D `src/ui/bit-canh.js`, 20 sân `src/ui/bit-san.js`, đồ vật `src/ui/bit-vat.js`, vân bề mặt `src/ui/bit-ve.js`, ánh sáng `src/ui/bit-sang.js`, tư thế `src/ui/bit-dien.js`, đường mạng nhanh `src/ui/bit-may.js` |
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
@@ -179,3 +180,11 @@ Xu điểm danh và nhiệm vụ không tính vào mức tối đa mỗi ngày c
 ## Giới hạn gói miễn phí của Cloudflare (xem ngày 25/12/2026)
 
 100.000 lượt yêu cầu và 100.000 dòng ghi mỗi ngày. Mỗi thao tác trong phòng (chat, bầu, chuyển lượt, thả cảm xúc) ghi một tới hai dòng, ước tính đủ cho cỡ 150 đến 300 ván mỗi ngày. Game vẽ tốn nhất là thời gian phòng phải thức: ước tính, chưa đo thật, khoảng 50 ván dài mỗi ngày (8 người, 3 vòng). Vượt mức thì game ngừng tới ngày hôm sau, không mất dữ liệu.
+
+## BitParty
+
+- Từ 2 đến 6 người, có bot. Mỗi vòng bốc một trò trong 20 trò, cộng điểm, cao nhất là vô địch. Chủ phòng chọn số vòng (3 đến 20) và tắt được từng trò.
+- Dùng chung nhân vật, áo, bom, nhạc và tiếng của Đặt Boom. Không có tệp ảnh: sân và đồ vật được vẽ bằng mã, nằm chung tệp `boom-….js`.
+- Đổi chữ, luật ngắn, cỡ sân, vật cản của từng trò: `GAMES` trong `src/game/bit-config.js`.
+- Kẻ phá hoại và người đang hóa đồ vật là bí mật: mọi gói tin đều đi qua `lens()` trong `src/game/bit-mang.js` trước khi tới từng máy.
+- Thử: `node tests/bit.mjs` (thêm `TRO=huc VAN=100` để cho bot chơi một trò 100 vòng), `bit-mang` (mạng yếu), `bit-phong` (máy chủ), `bit-man-hinh` (trình duyệt).
