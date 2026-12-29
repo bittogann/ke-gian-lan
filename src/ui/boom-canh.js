@@ -3,7 +3,8 @@
  * Đóng gói riêng thành public/boom-….js và chỉ tải khi vào trận, để các game khác không phải tải nặng thêm.
  *
  * Để chạy nhẹ trên điện thoại: mỗi loại vật được gộp thành vài mảnh (compile), rồi vẽ mọi bản sao trong một lần (Pool).
- * Bóng đổ chỉ tính lại khi có gạch vỡ; người, bom và đồ dùng bóng tròn vẽ sẵn. Máy chậm thì tự giảm độ nét.
+ * Sàn, vật cứng, gạch và cảnh chung quanh đứng yên nên chỉ tô màu thật một lần rồi chụp lại (bit-nen.js); gạch vỡ chỗ nào thì chụp lại đúng chỗ đó.
+ * Bóng đổ chỉ tính lại khi có gạch vỡ; người, bom và đồ dùng bóng vẽ sẵn. Máy chậm thì giảm độ nét, nhưng không bao giờ tới mức bị mờ.
  */
 import * as THREE from "three";
 import { INK, geo, box, sph, cyl, cone, cap, tor, dome, patch, ext, star, tex, disc, line, toon, MATS, part, G, tidy, compile, crew, solid } from "./boom-hinh.js";
@@ -14,8 +15,14 @@ import { SHIRTS, hero } from "./boom-nguoi.js";
 import { move } from "./boom-dong.js";
 import { BOMBS } from "./boom-bom.js";
 import { BOSS } from "./boom-trum.js";
+import { forge } from "./boom-chat.js";
+import { D, land } from "./bit-ve.js";
+import { LAMPS, U, earth, light, veil } from "./bit-sang.js";
+import { PAN, Panorama } from "./bit-nen.js";
 
 const TILT = Math.sin(57.5 * (Math.PI / 180)); // máy quay nhìn chéo từ trên xuống
+const SHARP = 1.5; // máy yếu mấy cũng không vẽ thưa hơn chừng này điểm ảnh
+const SHAKE = 16; // khi trùm giáng đòn, khung hình rung nhiều nhất chừng này điểm
 const CELL = 30; // trên màn hình nhỏ, một ô không bao giờ bé hơn chừng này điểm ảnh
 
 const _m = new THREE.Matrix4(); const _p = new THREE.Vector3(); const _q = new THREE.Quaternion(); const _s = new THREE.Vector3(); const _e = new THREE.Euler();
@@ -111,7 +118,7 @@ class BoomScene {
     };
     // Đồ vỡ được, bom, vật phẩm và mảnh vỡ của bản đồ này.
     const kit = this.kits[world.map] = this.kits[world.map] || {
-      bricks: map.bricks().map((g) => compile(g)), bomb: compile(map.bomb()), bits: map.bits.map((c) => compile(chip(c))),
+      bricks: map.bricks().map((g) => forge(g, map.skin)), bomb: compile(map.bomb()), bits: map.bits.map((c) => compile(chip(c))),
       show: map.show && compile(map.show()),
       items: Object.fromEntries(Object.entries(map.items()).map(([k, g]) => [k, compile(g)])),
     };
@@ -132,18 +139,24 @@ class BoomScene {
       this.pools[bom] = this.pools[bom] || new Pool(scene, form, 80); this.pools[`${bom}!`] = this.pools[`${bom}!`] || new Pool(scene, heat(form), 80);
       return [this.pools[bom], this.pools[`${bom}!`]];
     });
-    this.floor(map);
+    this.area2 = map.land || [64, 44]; const [aw, ah] = this.area2;
+    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(aw, ah, aw * 1.5, ah * 1.5).rotateX(-Math.PI / 2), earth(land(aw, ah, 32, (x, r, a, b) => map.ground(x, r, a, b, w / 2, h / 2)), map.water)); this.sea.position.y = map.gy; this.sea.receiveShadow = true; scene.add(this.sea);
+    this.back = new Panorama(scene, this.sea, { floor: map.water || {} }); this.dirty = [];
+    this.floor(map, world);
     this.town(map, world.map, world.boss);
     const sun = new THREE.DirectionalLight(...map.sun); sun.position.set(-6, 13, 6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -w / 2 - 2, right: w / 2 + 2, top: h / 2 + 2, bottom: -h / 2 - 2, far: 40 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0006;
-    scene.add(sun, new THREE.AmbientLight(...map.air));
+    Object.assign(sun.shadow.camera, { left: -w / 2 - 5, right: w / 2 + 5, top: h / 2 + 3, bottom: -h / 2 - 3, far: 50 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0006;
+    sun.shadow.radius = 4; scene.add(sun, new THREE.HemisphereLight(map.air[0], map.shade, map.air[1] * 1.12));
     this.sun = sun;
+    const lamps = map.lamps ? map.lamps(w / 2, h / 2, world.boss) : []; U.uN.value = lamps.length; for (let i = 0; i < LAMPS; i++) { const [x, y, z, reach, c, k] = lamps[i] || [0, -99, 0, 1, "#000000", 0]; U.uLamp.value[i].set(x, y, z, reach); U.uGlow.value[i].set(c).multiplyScalar(k); }
+    U.uRim.value.set(map.sun[0]); U.uFoot.value.set(map.shade).lerp(new THREE.Color("#ffffff"), 0.42); U.uCloud.value = map.cloud ?? 0; U.uYard.value.set(w / 2, h / 2, map.gy); this.veil = veil(map.sun[0], map.shade, map.ray ?? 0.2); scene.add(this.veil);
     this.heroes = who.map((x) => { const o = hero(x); scene.add(o.root); o.base = base(x.color); o.root.add(o.base); o.turn = 0; o.walk = Math.random() * 6; o.fall = 0; return o; }); crew(this.heroes.map((o) => o.root));
     this.blasts = []; this.bits = []; this.puffs = [];
     this.rings = [...Array(n).keys()].map((i) => ringOf({ w, h }, i));
     this.kind = kinds(kit.bricks.length);
-    this.blocks(grid);
-    this.foe = world.boss ? this.lair(world.map) : null; this.shake = 0;
+    this.wall = null; this.blocks(grid);
+    this.foe = world.boss ? this.lair(world.map) : null; this.shake = 0; this.boss = !!world.boss;
+    light(scene); for (const o of [this.ground, this.hard, this.around]) this.back.add(o); this.pools.bricks.forEach((p) => p.meshes.forEach((m) => this.back.join(m))); this.cold = true;
     if (this.area) this.resize(...this.area);
   }
   X(c) { return c - (this.w - 1) / 2; }
@@ -154,49 +167,75 @@ class BoomScene {
     grid.forEach((v, i) => { if (v === 2) bricks[this.kind[i]].add(this.X(i % this.w), 0, this.Z(Math.floor(i / this.w)), 1, (hash(i + 500) - 0.5) * 0.12); });
     bricks.forEach((p) => p.end());
     this.gl.shadowMap.needsUpdate = true;
+    if (this.wall) grid.forEach((v, i) => { if ((v === 2) !== (this.wall[i] === 2)) this.dirty.push(i); });
+    this.wall = [...grid];
   }
-  floor(map) {
-    const { w, h, scene } = this; const px = 96;
-    const t = tex(w * px, h * px, (x) => { for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { x.save(); x.translate(c * px, r * px); map.tile(x, c, r, hash(r * 31 + c), px); x.restore(); } map.floor?.(x, w * px, h * px, px); });
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), toon({ map: t })); m.receiveShadow = true; this.ground = m; scene.add(m);
+  /** Mặt sàn trong bàn, vẽ theo đơn vị ô, gốc ở giữa. Chân vật cứng và chân lan can tối mềm dần. */
+  floor(map, world) {
+    const { w, h, scene } = this;
+    const t = land(w, h, 96, (x, r, a, b) => {
+      map.floor(x, r, a, b);
+      // Ô đậm ô nhạt rất nhẹ, để lúc nào cũng đếm được ô.
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { x.fillStyle = (i + j) % 2 ? "rgba(255,255,255,.075)" : "rgba(10,14,40,.06)"; x.fillRect(i - a, j - b, 1, 1); }
+      for (const q of things(world.map, world.boss)) { x.save(); x.translate(q.c + q.w / 2 - a + 0.14, q.r + q.h / 2 - b + 0.1); x.scale(q.w * 0.62 + 0.3, q.h * 0.62 + 0.3); D.glow(x, 0, 0, 1, map.shade, 0.8); x.restore(); }
+      const lay = (x0, y0, x1, y1, q) => { const g = x.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, `${map.shade}99`); g.addColorStop(1, `${map.shade}00`); x.fillStyle = g; x.fillRect(...q); };
+      lay(0, -b, 0, -b + 0.7, [-a, -b, w, 0.7]); lay(-a, 0, -a + 0.9, 0, [-a, -b, 0.9, h]); lay(a, 0, a - 0.35, 0, [a - 0.35, -b, 0.35, h]);
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), earth(t, { bump: 3, gloss: 0.1, ...map.slab, still: true })); m.receiveShadow = true; this.ground = m; scene.add(m);
   }
   /** Vật cứng trên bàn, rồi sàn kê, lan can và cảnh vật chung quanh. Không thứ nào đổi trong hiệp nên gộp lại cho nhẹ. */
   town(map, world, boss) {
-    const { w, h, scene } = this; const hw = w / 2; const hh = h / 2; const [side, top] = map.rail;
+    const { w, h, scene } = this; const hw = w / 2; const hh = h / 2;
     const hard = things(world, boss).map((t) => { const g = map.walls[t.k](t); const o = G(g); o.position.set(this.X(t.c + (t.w - 1) / 2), 0, this.Z(t.r + (t.h - 1) / 2)); return o; });
-    this.hard = solid(compile(G(hard)));
-    this.hard.traverse((o) => { if (o.isMesh && !(o.material instanceof THREE.ShaderMaterial)) o.castShadow = o.receiveShadow = true; });
-    scene.add(this.hard);
-    const a = [part(box(w + 0.9, 3, h + 0.9, 0.1), side, [0, -1.53, 0])];
-    for (const k of [-1, 1]) a.push(part(box(0.3, 0.5, h + 1, 0.08), top, [k * (hw + 0.2), 0.2, 0]), part(box(w + 0.7, 0.5, 0.3, 0.08), top, [0, k > 0 ? 0.02 : 0.2, k * (hh + 0.2) + (k > 0 ? 0.12 : 0)]));
-    this.around = solid(compile(G(a, map.around(hw, hh))));
-    scene.add(this.around);
-    if (map.sea) { this.sea = map.sea(hh, hw); scene.add(this.sea); }
+    this.hard = solid(forge(G(hard), map.skin)); this.around = solid(forge(G(map.edge(hw, hh), map.around(hw, hh)), map.skin));
+    for (const g of [this.hard, this.around]) { g.traverse((o) => { if (o.isMesh && !(o.material instanceof THREE.ShaderMaterial)) o.castShadow = o.receiveShadow = true; }); scene.add(g); }
   }
   /** Màn hình rộng vw x vh; phần trống để đặt bàn đấu là khung [trái, trên, phải, dưới]. */
   resize(vw, vh, [l, t, r, b]) {
     this.area = [vw, vh, [l, t, r, b]];
     this.gl.setPixelRatio(this.dpr); this.gl.setSize(vw, vh, false);
-    this.eye = null;
+    this.eye = null; this.mark = "";
     if (this.scene) this.look(null, 0);
   }
-  /** Cả bàn vừa màn hình với ô đủ to thì đứng yên; không thì phóng to và đi theo người chơi. me: chỗ của mình, null là xem toàn cảnh. */
+  /**
+   * Cả bàn vừa màn hình với ô đủ to thì đứng yên; không thì phóng to và đi theo người chơi. me: chỗ của mình, null là xem toàn cảnh.
+   * Máy quay luôn đứng một chỗ; đi theo người chơi chỉ là dời khung nhìn trên một tấm hình lớn, tròn từng điểm ảnh, để nền đã chụp vẫn khớp.
+   */
   look(me, dt) {
-    const [vw, vh, [l, t, r, b]] = this.area; const { cam } = this;
+    const [vw, vh, [l, t, r, b]] = this.area; const { cam, dpr } = this;
     const fit = Math.min((r - l) / (this.w + 1.15), (b - t) / (this.h * TILT + 1.45));
     this.roam = !!me && fit < CELL;
     const ppu = this.roam ? CELL : fit;
     // Không cho nhìn quá mép bàn.
-    const hold = (v, half, room) => (half <= room ? 0 : Math.max(room - half, Math.min(half - room, v)));
-    const x = this.roam ? hold(this.X(me.x), this.w / 2 + 0.6, (r - l) / 2 / ppu) : 0;
-    const z = this.roam ? hold(this.Z(me.y), this.h / 2 + 0.85, (b - t) / 2 / ppu / TILT) : 0;
+    const room = (half, wide) => Math.max(0, half - wide); const hold = (v, k) => Math.max(-k, Math.min(k, v));
+    const far = [room(this.w / 2 + 0.6, (r - l) / 2 / ppu), room(this.h / 2 + 0.85, (b - t) / 2 / ppu / TILT)];
+    const x = this.roam ? hold(this.X(me.x), far[0]) : 0; const z = this.roam ? hold(this.Z(me.y), far[1]) : 0;
     const e = this.eye || (this.eye = { x, z, ppu }); const k = dt ? 1 - Math.exp(-dt * 7) : 0;
-    e.x += (x - e.x) * k; e.z += (z - e.z) * k; e.ppu += (ppu - e.ppu) * k;
-    const dist = vh / 2 / (Math.tan((cam.fov * Math.PI) / 360) * e.ppu);
-    cam.aspect = vw / vh; cam.far = dist + 60; cam.near = Math.max(1, dist - 40);
-    cam.position.set(e.x, 0.15 + TILT * dist, e.z + Math.sqrt(1 - TILT * TILT) * dist); cam.lookAt(e.x, 0.15, e.z);
-    cam.setViewOffset(vw, vh, vw / 2 - (l + r) / 2, vh / 2 - (t + b) / 2, vw, vh);
-    cam.updateMatrixWorld();
+    e.x += (x - e.x) * k; e.z += (z - e.z) * k; e.ppu += (ppu - e.ppu) * k; if (Math.abs(ppu - e.ppu) < 0.04) e.ppu = ppu;
+    const mark = [e.ppu, vw, vh, l, t, r, b, dpr, this.roam && e.ppu === ppu].join();
+    const aim = (X, Y, w = vw, h = vh) => { cam.setViewOffset(vw, vh, X, Y, w, h); cam.updateMatrixWorld(); };
+    const spot = (X, Z) => { _p.set(X, 0.15, Z).project(cam); return [((_p.x + 1) / 2) * vw - (l + r) / 2, ((1 - _p.y) / 2) * vh - (t + b) / 2]; };
+    if (mark !== this.mark) { // cỡ hình đổi: đặt lại máy quay và đo tấm hình cần chụp
+      this.mark = mark; this.back.drop();
+      const dist = vh / 2 / (Math.tan((cam.fov * Math.PI) / 360) * e.ppu);
+      cam.aspect = vw / vh; cam.far = dist + 60; cam.near = Math.max(1, dist - 40); cam.position.set(0, 0.15 + TILT * dist, Math.sqrt(1 - TILT * TILT) * dist); cam.lookAt(0, 0.15, 0);
+      aim(0, 0); const pts = this.roam ? [-1, 1].flatMap((i) => [-1, 1].map((j) => spot(far[0] * i, far[1] * j))) : [spot(e.x, e.z)]; const pad = this.boss ? SHAKE : 0; const px = (v, f) => f(v * dpr);
+      const xs = pts.map((q) => q[0]); const ys = pts.map((q) => q[1]); const x0 = px(Math.min(...xs) - pad, Math.floor); const y0 = px(Math.min(...ys) - pad, Math.floor); const { x: cw, y: ch } = this.gl.getDrawingBufferSize(new THREE.Vector2());
+      this.wide = [x0, y0, px(Math.max(...xs) + pad, Math.ceil) - x0 + cw, px(Math.max(...ys) + pad, Math.ceil) - y0 + ch, cw, ch];
+      this.back.frame(this.wide[2], this.wide[3], (X, Y, w, h) => aim((X + x0) / dpr, (Y + y0) / dpr, w && w / dpr, h && h / dpr));
+    }
+    aim(0, 0); let [ox, oy] = spot(e.x, e.z); const T = this.time;
+    if (this.shake > 0) { ox += Math.sin(T * 70) * this.shake * 0.35 * e.ppu; oy += Math.cos(T * 57) * this.shake * 0.3 * e.ppu; }
+    const [x0, y0, W, H, cw, ch] = this.wide; const X = Math.max(0, Math.min(W - cw, Math.round(ox * dpr) - x0)); const Y = Math.max(0, Math.min(H - ch, Math.round(oy * dpr) - y0));
+    this.pan = [X, Y]; PAN.value.set(X, H - ch - Y); aim((X + x0) / dpr, (Y + y0) / dpr);
+  }
+  /** Gạch vừa vỡ hoặc vừa mọc: chụp lại phần nền quanh đó, tính cả bóng đổ. */
+  mend() {
+    const list = this.dirty; this.dirty = []; if (!list.length || !this.back.on) return;
+    const { dpr, w } = this; const [X, Y] = this.pan; let [l, t, r, b] = [1e9, 1e9, -1e9, -1e9];
+    for (const i of list) for (const [dx, dy, y] of [[-0.8, -1.1, 0], [1.7, -1.1, 0], [-0.8, 0.8, 0], [1.7, 0.8, 0], [-0.7, -0.7, 1.4], [0.8, -0.7, 1.4]]) { const [x, q] = this.at((i % w) + dx, Math.floor(i / w) + dy, y); l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, q); b = Math.max(b, q); }
+    this.back.redo(this.gl, this.cam, [l * dpr + X, t * dpr + Y, r * dpr + X, b * dpr + Y]);
+    const [x0, y0] = this.wide; const [vw, vh] = this.area; this.cam.setViewOffset(vw, vh, (X + x0) / dpr, (Y + y0) / dpr, vw, vh); this.cam.updateMatrixWorld();
   }
   /** Điểm trên màn hình của một chỗ trên bàn, cao y ô. */
   at(c, r, y = 0) { const { area: [vw, vh] } = this; _p.set(this.X(c), y, this.Z(r)).project(this.cam); return [((_p.x + 1) / 2) * vw, ((1 - _p.y) / 2) * vh]; }
@@ -221,11 +260,10 @@ class BoomScene {
   /** Một khung hình. f: { ps: [{ x, y, face, alive, walk, blink, me }], bombs: [{ x, y, fuse 1→0 }], items: [[ô, loại]] }. dt tính bằng giây. */
   draw(f, dt) {
     if (!this.scene) return;
-    const { pools: P } = this; const T = (this.time += dt);
+    const { pools: P } = this; const T = (this.time += dt); U.uT.value = T; if (this.shake > 0) this.shake = Math.max(0, this.shake - dt); if (this.cold) this.eye = null; // vào hiệp là đứng đúng chỗ ngay
     this.look(f.ps.find((p) => p.me && p.alive) || null, dt);
     const { bricks, items, ...rest } = P; const all = [...Object.values(rest), ...Object.values(items)];
     all.forEach((p) => p.begin());
-    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); this.cam.position.x += Math.sin(T * 70) * this.shake * 0.35; this.cam.position.z += Math.cos(T * 57) * this.shake * 0.35; this.cam.updateMatrixWorld(); }
     if (f.boss && this.foe) this.fight(f.boss, f.beat, T, dt); else this.inferno(f.left ?? Infinity, T);
     if (f.sp) this.show(f.sp, f.beat, T);
     if (f.aim >= 0) P.spot.add(this.X(f.aim % this.w), 0.025, this.Z(Math.floor(f.aim / this.w)), 1 + Math.sin(T * 7) * 0.1);
@@ -279,11 +317,19 @@ class BoomScene {
     this.puffs = this.puffs.filter((q) => (q.age += dt) < 0.45);
     this.puffs.forEach((q) => { const k = q.age / 0.45; (q.ink ? P.ink : P.smoke).add(q.x + q.dx * k * 0.7, 0.3 + k * 0.4, q.z + q.dz * k * 0.7, 0.2 * Math.sin(Math.PI * Math.min(1, k + 0.25))); });
     all.forEach((p) => p.end());
-    this.gl.render(this.scene, this.cam);
+    if (this.cold) { this.look(f.ps.find((p) => p.me && p.alive) || null, 0); this.warm(); this.back.wait = 1; return; } // nạp ở khung này, chụp phông ở khung sau: chữ trên màn hình kịp hiện ở giữa
+    this.mend(); this.back.ready(this.gl, this.cam); this.look(f.ps.find((p) => p.me && p.alive) || null, 0); this.gl.render(this.scene, this.cam);
     // Máy không theo kịp thì giảm độ nét từng nấc. Bỏ qua vài khung đầu vì lúc đó máy còn đang nạp hình.
     if (++this.seen > 40) this.slow += dt > 0.03 ? 1 : -0.6;
     this.slow = Math.max(0, this.slow);
-    if (this.slow > 40 && this.dpr > 0.9 && this.area) { this.dpr = Math.max(0.9, this.dpr * 0.8); this.slow = 0; this.seen = 0; this.resize(...this.area); }
+    if (this.slow > 40 && this.dpr > SHARP && this.area) { this.dpr = Math.max(SHARP, this.dpr * 0.8); this.slow = 0; this.seen = 0; this.resize(...this.area); }
+  }
+  /** Khung đầu của hiệp: vẽ thử mọi thứ có thể xuất hiện (thu nhỏ bằng 0 nên không thấy), để giữa trận không món nào phải nạp rồi làm khựng hình. */
+  warm() {
+    this.cold = false; const shown = []; const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.scene.traverse((o) => { if (o.isInstancedMesh && !o.visible) { o.setMatrixAt(0, zero); o.count = 1; o.visible = true; o.instanceMatrix.clearUpdateRanges(); o.instanceMatrix.needsUpdate = true; shown.push(o); } });
+    const { gl } = this; gl.setScissor(0, 0, 1, 1); gl.setScissorTest(true); gl.render(this.scene, this.cam); gl.setScissorTest(false); // chỉ tô một điểm: cần nạp đủ chứ không cần nhìn
+    shown.forEach((o) => { o.visible = false; o.count = 0; });
   }
   /** Tường lửa: vòng đã cháy thì lửa ngập sàn, vòng sắp cháy thì nhấp nháy đỏ. */
   inferno(left, T) {
@@ -341,7 +387,7 @@ class BoomScene {
     F.arms.forEach((a) => { a.visible = false; });
     b.arms.forEach((a) => {
       let g = F.arms.find((x) => !x.visible && x.long === a.n);
-      if (!g) { g = art.arm(a.n); g.long = a.n; F.arms.push(g); this.scene.add(g); }
+      if (!g) { g = art.arm(a.n); light(g); g.long = a.n; F.arms.push(g); this.scene.add(g); }
       const [dx, dy] = WAY[a.d]; const age = sec(2.2) - a.left; g.visible = true;
       g.position.set(this.X(a.c) - dx * 0.4, 0, this.Z(a.r) - dy * 0.4); g.rotation.set(0, [0, Math.PI, Math.PI / 2, 0, -Math.PI / 2][a.d], 0, "YXZ");
       g.rotation.x = -Math.max(0, 1 - age / 3, 1 - a.left / 6) * 0.9; g.rotation.y += Math.sin(T * 4 + a.c) * 0.015;
@@ -377,6 +423,7 @@ class BoomScene {
   /** Bỏ thứ riêng của bàn cũ; hình khối dùng chung thì giữ lại cho hiệp sau. */
   clear() {
     if (!this.scene) return;
+    this.back.dispose(); this.veil.geometry.dispose(); this.veil.material.dispose();
     this.scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
     this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose();
     this.sun.shadow.dispose?.();

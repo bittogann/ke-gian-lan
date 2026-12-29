@@ -79,7 +79,7 @@ class BitScene {
     Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 10, bottom: -10, far: 50 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0006;
     sun.shadow.radius = 5; add(sun); add(new THREE.HemisphereLight(S.air[0], S.shade, S.air[1] * 1.12)); this.gl.shadowMap.needsUpdate = true;
     const lamps = S.lamps || []; U.uN.value = lamps.length; for (let i = 0; i < LAMPS; i++) { const [x, y, z, reach, c, k] = lamps[i] || [0, -99, 0, 1, "#000000", 0]; U.uLamp.value[i].set(x, y, z, reach); U.uGlow.value[i].set(c).multiplyScalar(k); }
-    U.uRim.value.set(S.sun[0]); U.uFoot.value.set(S.shade).lerp(new THREE.Color("#ffffff"), 0.42); U.uCloud.value = S.cloud ?? 0; this.veil = add(veil(S.sun[0], S.shade, S.ray ?? 0.2));
+    U.uRim.value.set(S.sun[0]); U.uFoot.value.set(S.shade).lerp(new THREE.Color("#ffffff"), 0.42); U.uCloud.value = S.cloud ?? 0; U.uYard.value.set(1e3, 1e3, 0); this.veil = add(veil(S.sun[0], S.shade, S.ray ?? 0.2));
     if (S.fly) { const [k, n] = S.fly; this.flyers = pool(FLY[k][0](), n, {}); this.fly = [FLY[k][1], n]; } else this.fly = null;
     if (S.grass) { const [n, cols] = S.grass; add(tufts(Array.from({ length: n }, (_, i) => { const e = i % 5; const u = hash(i) * 2 - 1; const v = hash(i + 200); return [...(e < 2 ? [u * 12, -6.05 - v * 1.6] : e === 2 ? [u * 11, 5.7 + v * 0.6] : [(e === 3 ? 1 : -1) * (9.9 + v * 2.2), u * 6]), 0.9 + hash(i + 90) * 0.6]; }), cols)); }
     light(scene); this.back.add(this.fixed); if (this.top) this.back.add(this.top); this.wedges?.forEach((w) => w.a.meshes.forEach((m) => this.back.join(m)));

@@ -1,18 +1,18 @@
 /*
  * Luật chơi Đặt Boom, thời gian thực. Chạy trên máy chủ, không biết gì về mạng hay lưu trữ. Phần chung ở table.js, bàn đấu ở boom-luat.js.
  *
- * Một hiệp: COUNT (đếm ngược 3 giây) → FIGHT (đấu) → SCORE (kết quả hiệp) → hiệp sau. Hết số hiệp thì END_GAME.
+ * Một hiệp: COUNT (đếm ngược 3 giây, hiệp đầu 5) → FIGHT (đấu) → SCORE (kết quả hiệp) → hiệp sau. Hết số hiệp thì END_GAME.
  *
  * Bàn đấu không nằm trong g, để mỗi nhịp không kéo theo việc phát và lưu cả ván. Nó đi đường nhanh: room.js gọi beat() mỗi TICK mili giây
  * rồi gửi thẳng gói trả về cho cả phòng; live() nhận phím bấm.
  */
-import { ALONE, BOOM_DEFAULTS, BOSS_SECONDS, COUNT, DROPS, GHOST, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, RANDOM_MAP, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
+import { ALONE, BOOM_DEFAULTS, BOSS_SECONDS, COUNT, DROPS, GHOST, MAPS, MAX_BOOM, MAX_ROUNDS, MIN_BOOM, MODES, OPEN, RANDOM_MAP, REST, ROUND_SECONDS, TICK } from "./boom-config.js";
 import { arena, free, kickBomb, lap, pack, putBomb, step, steer, throwBomb, whole } from "./boom-luat.js";
 import { drive } from "./boom-bot.js";
 import { rnd } from "./config.js";
 import { Table, titler } from "./table.js";
 
-const SCHEMA = "boom-5";
+const SCHEMA = "boom-6";
 const playing = (phase) => ["COUNT", "FIGHT", "SCORE"].includes(phase);
 const fresh = () => ({ inGame: true, isAlive: true, revealed: false, left: false, role: null, word: null, ready: false, hits: 0, gain: 0, won: false, pts: 0, rounds: 0, st: { kills: 0, broke: 0, got: 0, self: 0 } });
 
@@ -180,7 +180,7 @@ class BoomEngine extends Table {
     this.s = arena(list.map((p) => p.id), { ...g.settings, ...(this.coop && { roundSec: BOSS_SECONDS }), map: g.map, boss: this.coop, teams: this.duo ? list.map((p) => p.team) : null });
     this.last = 0;
     this.hung = true;
-    this.setTimer(COUNT);
+    this.setTimer(g.round === 1 ? OPEN : COUNT);
     this.commit();
   }
   /**

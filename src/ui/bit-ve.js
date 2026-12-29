@@ -106,4 +106,4 @@ const D = {
   edge(x, w, h, c = "#000000", a = 0.3) { const n = parseInt(c.slice(1), 16); const g = x.createRadialGradient(0, 0, h * 0.75, 0, 0, w * 1.05); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`); x.fillStyle = g; x.fillRect(-w, -h, w * 2, h * 2); },
   line: stroke, blob, crack,
 };
-export { setFinish, D, M, T, any, land, seeded, tint, wavy };
+export { setFinish, D, KIND, M, T, any, land, seeded, tint, wavy };

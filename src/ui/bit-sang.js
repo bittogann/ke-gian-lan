@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { seeded } from "./bit-ve.js";
 
 const LAMPS = 6;
-const U = { uT: { value: 0 }, uLamp: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)) }, uGlow: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0)) }, uRim: { value: new THREE.Color("#ffffff") }, uFoot: { value: new THREE.Color("#000000") }, uCloud: { value: 0 }, uN: { value: 0 }, uBake: { value: 0 } };
+const U = { uT: { value: 0 }, uLamp: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)) }, uGlow: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0)) }, uRim: { value: new THREE.Color("#ffffff") }, uFoot: { value: new THREE.Color("#000000") }, uCloud: { value: 0 }, uN: { value: 0 }, uBake: { value: 0 }, uYard: { value: new THREE.Vector3(1e3, 1e3, 0) } }; // uYard: nửa rộng, nửa dài của bàn và độ cao mặt đất ngoài bàn (chỉ Đặt Boom)
 
 const ramp = (() => { const n = 64; const d = new Uint8Array(n * 4); const s = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
   for (let i = 0; i < n; i++) { const t = i / (n - 1); const v = 0.4 + 0.33 * s(0.42, 0.52, t) + 0.27 * s(0.68, 0.8, t); d.fill(Math.round(v * 255), i * 4, i * 4 + 4); }
@@ -20,7 +20,7 @@ const NOISE = `float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
 float cloud(vec2 p){p=p*.16+vec2(uT*.045,uT*.02);return smoothstep(.42,.72,nz(p)*.65+nz(p*2.3)*.35);}
 `;
-const HEAD = `varying vec3 vW;uniform float uT;uniform vec4 uLamp[${LAMPS}];uniform vec3 uGlow[${LAMPS}];uniform vec3 uRim;uniform vec3 uFoot;uniform float uCloud;uniform float uBake;uniform int uN;
+const HEAD = `varying vec3 vW;uniform float uT;uniform vec4 uLamp[${LAMPS}];uniform vec3 uGlow[${LAMPS}];uniform vec3 uRim;uniform vec3 uFoot;uniform float uCloud;uniform float uBake;uniform vec3 uYard;uniform int uN;
 vec3 lampAt(vec3 p,vec3 n){vec3 c=vec3(0.);for(int i=0;i<${LAMPS};i++){if(i>=uN)break;vec3 d=vec3(uLamp[i].x,uLamp[i].y,uLamp[i].z)-p;float q=max(0.,1.-length(d)/uLamp[i].w);c+=uGlow[i]*q*q*(.45+.55*max(0.,dot(n,normalize(d))));}return c;}
 ${NOISE}`;
 const vert = (s) => { s.vertexShader = `varying vec3 vW;\n${s.vertexShader}`.replace("#include <project_vertex>", "#include <project_vertex>\nvec4 wq=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvW=(modelMatrix*wq).xyz;"); };
@@ -32,18 +32,19 @@ function lux(m) {
   const o = m.clone(); o.gradientMap = ramp; o.userData.lux = true;
   if (m.map && m.map.wrapS === THREE.RepeatWrapping) { o.bumpMap = m.map; o.bumpScale = 1.6; }
   o.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, U); vert(s);
+    Object.assign(s.uniforms, U); vert(s); m.more?.(s);
     s.fragmentShader = (HEAD + s.fragmentShader).replace("#include <opaque_fragment>", `
       vec3 V=normalize(vViewPosition);vec3 wn=inverseTransformDirection(normal,viewMatrix);
       float rim=pow(1.-max(0.,dot(normal,V)),2.6)*smoothstep(-.25,.7,dot(wn,normalize(vec3(-.55,.7,.1))));
       float gl=pow(max(0.,dot(wn,normalize(normalize(vec3(-6.,13.,6.))+inverseTransformDirection(V,viewMatrix)))),26.);
-      outgoingLight*=mix(uFoot,vec3(1.),max(smoothstep(-.1,.75,vW.y),max(step(vW.y,-.8),step(.85,wn.y)*step(vW.y,.08))));
+      float fy=vW.y-(abs(vW.x)>uYard.x||abs(vW.z)>uYard.y?uYard.z:0.);
+      outgoingLight*=mix(uFoot,vec3(1.),max(smoothstep(-.1,.75,fy),max(step(fy,-.8),step(.85,wn.y)*step(fy,.08))));
       outgoingLight+=uRim*(rim*.42)*(diffuseColor.rgb*.7+.3)+uRim*gl*.16;
       outgoingLight+=diffuseColor.rgb*lampAt(vW,wn);
       outgoingLight=max(vec3(0.),mix(vec3(dot(outgoingLight,vec3(.3,.59,.11))),outgoingLight,1.14));
       #include <opaque_fragment>`);
   };
-  o.customProgramCacheKey = () => "bit-lux"; made.set(m, o); return o;
+  o.customProgramCacheKey = () => `bit-lux${m.more ? m.more.key : ""}`; made.set(m, o); return o;
 }
 /** Thay mọi chất liệu trong một nhóm vật bằng bản có ánh sáng. */
 /** Cụm cỏ nhỏ mọc ven sân, ngọn đung đưa theo gió. */
@@ -59,28 +60,28 @@ function tufts(spots, cols) {
 const light = (root) => root.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) o.material = lux(o.material); });
 
 /** Nước gợn sóng, lấp lánh, có bọt ở mép; đổi thẳng vào outgoingLight. */
-const water = (wet, foam) => `{vec2 p=vW.xz;float w=clamp(${wet},0.,1.);if(w>0.){
+const water = (wet, foam, lace = 1, surf = 1) => `{vec2 p=vW.xz;float w=clamp(${wet},0.,1.);if(w>0.){
         vec2 q=p*1.15;float a=0.;float t=uT*.7;
         vec2 z=q;float c=0.;for(int i=0;i<3;i++){float k=float(i);z=q+vec2(cos(t*(1.-k*.25)-z.x*1.3)+sin(t+z.y*1.6),sin(t*(1.1-k*.2)-z.y*1.4)+cos(t-z.x*1.5))*.55;c+=1./(.35+abs(sin(z.x*1.9+t)+cos(z.y*2.1-t)));}
         c=pow(clamp(c/6.5,0.,1.),2.2);
-        outgoingLight=mix(outgoingLight,outgoingLight*(.82+.3*nz(p*.5+t*.15))+vec3(.75,1.,.98)*c*.3,w);
+        outgoingLight=mix(outgoingLight,outgoingLight*(.82+.3*nz(p*.5+t*.15))+vec3(.75,1.,.98)*c*${(0.3 * lace).toFixed(3)},w);
         float g=step(.986,h2(floor(p*7.)))*pow(.5+.5*sin(uT*3.+h2(floor(p*7.)+3.)*40.),8.);vec2 gc=fract(p*7.)-.5;outgoingLight+=w*g*vec3(1.)*max(0.,1.-6.*min(abs(gc.x)+abs(gc.y)*4.,abs(gc.y)+abs(gc.x)*4.));
-        ${foam ? `float d=${foam};float sh=smoothstep(.16,.0,abs(d-.42-.22*sin(uT*1.1+p.x*.35)-nz(p*2.)*.22))+.5*smoothstep(.09,.0,abs(d-1.15-.3*sin(uT*.8+p.y*.4)-nz(p*1.6)*.3));outgoingLight=mix(outgoingLight,vec3(.95,1.,1.),clamp(sh,0.,1.)*.75*w);` : ""}
+        ${foam ? `float d=${foam};float sh=smoothstep(.16,.0,abs(d-.42-.22*sin(uT*1.1+p.x*.35)-nz(p*2.)*.22))+.5*smoothstep(.09,.0,abs(d-1.15-.3*sin(uT*.8+p.y*.4)-nz(p*1.6)*.3));outgoingLight=mix(outgoingLight,vec3(.95,1.,1.),clamp(sh,0.,1.)*${(0.75 * surf).toFixed(3)}*w);` : ""}
       }}`;
 /** Mặt đất. wet: biểu thức GLSL cho biết chỗ p (vec2) có phải nước không, từ 0 tới 1; shore: khoảng cách tới mép nước để vẽ bọt. */
-function earth(map, { bump = 3, gloss = 0.12, shine = 22, wet, foam } = {}) {
+function earth(map, { bump = 3, gloss = 0.12, shine = 22, wet, foam, still, lace, surf } = {}) {
   const m = new THREE.MeshPhongMaterial({ map, bumpMap: map, bumpScale: bump, specular: new THREE.Color(gloss, gloss, gloss), shininess: shine }); m.userData.lux = true;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U); vert(s);
     s.fragmentShader = (HEAD + s.fragmentShader).replace("#include <opaque_fragment>", `
       vec3 wn=inverseTransformDirection(normal,viewMatrix);
-      if(uBake<.5)outgoingLight*=1.-uCloud*cloud(vW.xz);
+      ${still ? "" : "if(uBake<.5)outgoingLight*=1.-uCloud*cloud(vW.xz);"}
       outgoingLight+=diffuseColor.rgb*lampAt(vW,wn);
-      ${wet ? `if(uBake<.5)${water(wet, foam)}` : ""}
+      ${wet ? `if(uBake<.5)${water(wet, foam, lace, surf)}` : ""}
       if(uBake>1.5)outgoingLight*=.5;else outgoingLight=max(vec3(0.),mix(vec3(dot(outgoingLight,vec3(.3,.59,.11))),outgoingLight,1.14));
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `bit-earth${wet || ""}${foam || ""}`; return m;
+  m.customProgramCacheKey = () => `bit-earth${wet || ""}${foam || ""}${lace || ""}${surf || ""}${still ? "-still" : ""}`; return m;
 }
 
 /* ── Vân mịn: lớp loang nhiều cỡ phủ lên mọi mặt vẽ, để không còn mảng màu trơn ── */

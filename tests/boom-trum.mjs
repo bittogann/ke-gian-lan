@@ -15,13 +15,13 @@ const still = (s, act) => Object.assign(s.boss, { act, at: s.t, end: s.t + 9999,
 /** Đặt một quả bom sắp nổ sát thân trùm. */
 const hitBoss = (s, n = 1) => { for (let i = 0; i < n; i++) s.bombs.push({ n: ++s.no, x: s.boss.x - 2, y: s.boss.y + i - 1, o: "p0", fuse: 1, r: 2, pi: false, v: 0 }); return step(s); };
 const solo = (mode = "boss", names = ["An"], more = {}) => { const g = openGame("boom", null, "ABCDE"); names.forEach((name) => g.addPlayer({ name })); g.act(g.g.players[0].id, "SETTINGS", { mode, ...more }); g.act(g.g.players[0].id, "START"); return g; };
-const fight = (g) => { now += 3001; g.tick(now); };
+const fight = (g) => { now += 5001; g.tick(now); };
 const beat = (g) => { now += TICK; g.beat(now); };
 
 const tests = {
   "Bàn đấu nào trùm cũng đi được, người ở góc không bị vây"() {
     for (const map of ALL) for (let k = 0; k < 20; k++) {
-      const s = field(map, 4); must(s.grid.filter((v) => v === WALL).length === 12, `${map}: sai số cột`);
+      const s = field(map, 4); must(s.grid.filter((v) => v === WALL).length === 14, `${map}: sai số cột`);
       must(body(s).every((i) => !s.grid[i]) || map === "cau-rong", `${map}: trùm đứng trong gạch`);
       for (const p of s.ps) { const c = cellOf(s, p); must(!s.grid[c] && [1, -1, s.w, -s.w].filter((d) => s.grid[c + d] === 0).length >= 1, `${map}: góc bị vây`); must(!hits(s, p), `${map}: vừa vào đã trúng`); }
       must(s.ps.every((p) => p.team === 0 && p.lives === LIVES[4]) && !s.sp, "sai phe hoặc sai mạng");
