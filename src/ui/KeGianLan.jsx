@@ -49,7 +49,7 @@ const GAMES = {
   wolf: { name: "Ma Sói", from: 5, about: "Đêm Sói cắn, ngày cả làng truy tìm.", Art: WolfScene, bg: "#141C4A" },
   draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Vẽ cho cả phòng đoán, hoặc thi vẽ chấm sao.", Art: DrawScene, bg: "#0B7A55" },
   boom: { name: "Đặt Boom", from: 1, to: 4, about: "Đặt bom, né lửa. Đấu lẻ, đội 2 đấu 2, hoặc cùng nhau đánh boss.", Art: BoomScene, bg: "#1D6FD6" },
-  bit: { name: "BitParty", from: 2, to: 6, about: "20 trò ngắn chơi liền tay: húc nhau, trốn tìm, zombie, đua trâu… Cộng điểm tìm vô địch.", Art: BitArt, bg: "#7B3FE4" },
+  bit: { name: "BitParty", from: 2, to: 6, about: "20 trò ngắn chơi liền tay: húc nhau, trốn tìm, zombie, đua trâu… Cộng điểm tìm vô địch.", Art: BitArt, bg: "#27A9CB" },
 };
 const gameName = (view) => GAMES[view?.game]?.name || GAMES.spy.name;
 

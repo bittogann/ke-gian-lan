@@ -73,7 +73,7 @@ try {
   Cache-Control: public, max-age=31536000, immutable
 `);
   // Bản chỉ để xem giao diện, không có máy chủ.
-  if (process.argv.includes("--xem")) { mkdirSync("xem", { recursive: true }); writeFileSync("xem/index.html", page(false)); writeFileSync(join("xem", boomFile), boom); cpSync("nhac", "xem/nhac", { recursive: true }); }
+  if (process.argv.includes("--xem")) { mkdirSync("xem", { recursive: true }); writeFileSync("xem/index.html", page(false)); writeFileSync(join("xem", boomFile), boom); cpSync("nhac", "xem/nhac", { recursive: true }); cpSync("icon", "xem", { recursive: true }); }
   console.log(`Đã đóng gói bản ${build}.`);
   // Trên Cloudflare: luật chơi hỏng thì dừng, bản đang chạy vẫn giữ nguyên.
   if (process.env.WORKERS_CI) for (const t of ["luat", "ma-soi", "hoa-si", "boom", "boom-trum", "boom-mang", "bit"]) execFileSync(process.execPath, [`tests/${t}.mjs`], { stdio: "inherit", env: { ...process.env, LUAT: "1" } });

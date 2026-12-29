@@ -195,58 +195,64 @@ function react(ev, f, show, ui) {
   const plus = (i, n) => { if (i !== ui.me) return; const [x, z] = at(i); ui.pop(`+${n}`, x, z, 2.2); Clip.play("nhat-do") || Sound.pick(); };
   switch (what) {
     case "out": { burst(a, 4); ui.tell(`${ui.name(a)} ${key === "pha" ? "bị mời ra" : key === "tron" ? "bị tìm thấy" : "bị loại"}`); if (!Clip.play("bi-loai", mine ? 1 : 0.55) && mine) Sound.down(); if (mine) buzz([120, 60, 200]); break; }
-    case "hit": { const [x, z] = at(b); show.stars(x, 1.4, z, 4); show.puff(x, z, 7); Sound.hiss(0, 0.12, mine || b === ui.me ? 0.7 : 0.35, 500); Sound.tone(160, 0, 0.16, "square", mine || b === ui.me ? 0.2 : 0.09, 60); if (b === ui.me) buzz([60, 30, 60]); break; }
-    case "clash": burst(a, 3); Sound.tone(220, 0, 0.12, "square", 0.12, 90); break;
+    case "hit": { show.play(a, "day"); const [x, z] = at(b); show.stars(x, 1.4, z, 4); show.puff(x, z, 7); Sound.hiss(0, 0.12, mine || b === ui.me ? 0.7 : 0.35, 500); Sound.tone(160, 0, 0.16, "square", mine || b === ui.me ? 0.2 : 0.09, 60); if (b === ui.me) buzz([60, 30, 60]); break; }
+    case "clash": burst(a, 3); show.play(a, "dau", 400); Sound.tone(220, 0, 0.12, "square", 0.12, 90); break;
     case "ring": Sound.boom(0.7); buzz(50); break;
     case "hold": Sound.turn(); if (mine) buzz([80, 40, 80]); break;
-    case "pass": { const [x, z] = at(b); show.stars(x, 2, z, 2); Sound.tone(520, 0, 0.08, "triangle", 0.16, 900); if (b === ui.me) buzz([80, 40, 80]); break; }
+    case "pass": { show.play(a, "day", 460); const [x, z] = at(b); show.stars(x, 2, z, 2); Sound.tone(520, 0, 0.08, "triangle", 0.16, 900); if (b === ui.me) buzz([80, 40, 80]); break; }
     case "boom": { const [x, z] = at(a); show.puff(x, z, 16, 0.4, 0.42, 3.4); show.stars(x, 1.2, z, 8); Sound.boom(1); buzz([60, 30, 120]); break; }
     case "land": { show.puff(c, ev[5], 7, 0.1, 0.14); if (b === "dua" || b === "hau" || b === "sau") Sound.tone(110, 0, 0.12, "sine", 0.1, 50); else Sound.hiss(0, 0.05, 0.14, 1300); show.ground.push([b, c, ev[5], a, show.now]); break; }
-    case "hurt": { const [x, z] = at(a); show.stars(x, 1.9, z, 4); if (mine) { Sound.tone(300, 0, 0.18, "square", 0.18, 110); buzz([90, 40, 90]); ui.pop("Trúng!", x, z, 2.2); } break; }
+    case "hurt": { show.play(a, "dau", 700); const [x, z] = at(a); show.stars(x, 1.9, z, 4); if (mine) { Sound.tone(300, 0, 0.18, "square", 0.18, 110); buzz([90, 40, 90]); ui.pop("Trúng!", x, z, 2.2); } break; }
     case "morph": { const [x, z] = at(a); show.puff(x, z, 9, 0.5, 0.17); if (mine) Sound.tone(b ? 420 : 760, 0, 0.16, "triangle", 0.16, b ? 840 : 380); break; }
     case "itch": if (show.mem[a]) show.mem[a].itch = show.now + 700; if (mine) { buzz(40); Sound.tone(1400, 0, 0.05, "triangle", 0.08); } break;
-    case "grab": Sound.tone(700, 0, 0.14, "square", 0.14, 1200); break;
+    case "grab": show.play(a, "bat"); Sound.tone(700, 0, 0.14, "square", 0.14, 1200); break;
     case "miss": case "whiff": if (mine) Sound.hiss(0, 0.08, 0.25, 900); if (what === "whiff") show.mem[a].swing = show.now; break;
-    case "bite": { burst(b, 3); Sound.tone(150, 0, 0.35, "sawtooth", b === ui.me ? 0.2 : 0.1, 75); ui.tell(a === b ? `${ui.name(b)} hóa zombie!` : `${ui.name(a)} lây cho ${ui.name(b)}`); if (b === ui.me) buzz([100, 50, 160]); break; }
+    case "bite": { burst(b, 3); if (a !== b) show.play(a, "day"); Sound.tone(150, 0, 0.35, "sawtooth", b === ui.me ? 0.2 : 0.1, 75); ui.tell(a === b ? `${ui.name(b)} hóa zombie!` : `${ui.name(a)} lây cho ${ui.name(b)}`); if (b === ui.me) buzz([100, 50, 160]); break; }
     case "work": if (mine) Sound.tone(520, 0, 0.06, "square", 0.06); break;
     case "done": if (mine) { Sound.pick(); } break;
     case "break": Sound.tone(420, 0, 0.3, "sawtooth", 0.12, 70); Sound.hiss(0, 0.25, 0.3, 2400); ui.tell("Một cái máy vừa hỏng!"); break;
     case "meet": Sound.alarm(); buzz([100, 60, 100]); break;
     case "verdict": ui.tell(a < 0 ? "Hòa phiếu, không ai bị mời ra" : b ? `${ui.name(a)} đúng là kẻ phá hoại!` : `${ui.name(a)} không phải kẻ phá hoại`); Sound.stamp(); break;
-    case "take": if (mine) { if (key === "xu") Sound.tone(1175, 0, 0.09, "triangle", 0.13, 1568); else Sound.pick(); } break;
-    case "bank": plus(a, b); break;
+    case "take": show.play(a, "nhat", 380); if (mine) { if (key === "xu") Sound.tone(1175, 0, 0.09, "triangle", 0.13, 1568); else Sound.pick(); } break;
+    case "bank": show.play(a, "tha", 520); plus(a, b); break;
     case "coin": break;
-    case "kick": Sound.tone(190, 0, 0.12, "sine", 0.3, 70); Sound.hiss(0, 0.05, 0.3, 700); { const [x, z] = at(a); show.puff(x, z, 5); } break;
-    case "goal": Sound.win(); buzz(80); if (show.ball) show.stars(show.ball[0], 1.5, show.ball[1], 8); ui.tell(b >= 0 ? `${ui.name(b)} ghi bàn cho ${TEAMS[a].name}!` : `${TEAMS[a].name} ghi bàn!`); break;
-    case "gift": { if (mine) { Sound.pick(); const [x, z] = at(a); ui.pop({ nhanh: "Chạy nhanh", manh: "Sút mạnh", chuoi: "Vỏ chuối" }[b], x, z, 2.2); } break; }
+    case "kick": show.play(a, "da", 480); Sound.tone(190, 0, 0.12, "sine", 0.3, 70); Sound.hiss(0, 0.05, 0.3, 700); { const [x, z] = at(a); show.puff(x, z, 5); } break;
+    case "goal": f.ps.forEach((p, i) => show.play(i, teamOf(i) === a ? "reo" : "dau", teamOf(i) === a ? 1500 : 900)); Sound.win(); buzz(80); if (show.ball) show.stars(show.ball[0], 1.5, show.ball[1], 8); ui.tell(b >= 0 ? `${ui.name(b)} ghi bàn cho ${TEAMS[a].name}!` : `${TEAMS[a].name} ghi bàn!`); break;
+    case "gift": { show.play(a, "bat"); if (mine) { Sound.pick(); const [x, z] = at(a); ui.pop({ nhanh: "Chạy nhanh", manh: "Sút mạnh", chuoi: "Vỏ chuối" }[b], x, z, 2.2); } break; }
     case "slip": burst(a, 2); if (mine) { Sound.tone(700, 0, 0.25, "sine", 0.16, 200); if (key === "keo") { const [x, z] = at(a); ui.pop("Lệch nhịp", x, z, 2.1); } } break;
-    case "cook": case "chop": case "drop": case "clean": if (mine) Sound.tone(what === "chop" ? 800 : 330, 0, 0.07, "square", 0.08); break;
+    case "cook": case "chop": case "drop": case "clean": show.play(a, what === "drop" ? "tha" : "nhat", 340); if (mine) Sound.tone(what === "chop" ? 800 : 330, 0, 0.07, "square", 0.08); break;
     case "ready": Sound.tone(1320, 0, 0.1, "triangle", 0.1); break;
     case "burn": Sound.hiss(0, 0.3, 0.2, 500); break;
-    case "serve": plus(a, 3); burst(a, 2); break;
+    case "serve": show.play(a, "tha", 520); plus(a, 3); burst(a, 2); break;
     case "drum": Sound.tone(95, 0, 0.18, "sine", 0.34, 48); Sound.hiss(0, 0.04, 0.2, 260); break;
-    case "heave": show.mem[a].heave = show.now + 220; if (mine) { const [x, z] = at(a); ui.pop(b > 1 ? "Chuẩn!" : "Được", x, z, 2.1); buzz(20); } break;
+    case "heave": show.mem[a].heave = show.now + 380; if (mine) { const [x, z] = at(a); ui.pop(b > 1 ? "Chuẩn!" : "Được", x, z, 2.1); buzz(20); } break;
     case "mud": Sound.hiss(0, 0.4, 0.5, 340); Sound.win(); f.ps.forEach((p, i) => { if (teamOf(i) === a) show.puff(p.x, p.z, 7); }); ui.tell(`${TEAMS[a].name} ngã xuống bùn!`); break;
     case "clap": if (!b && a % 2 === 0) Sound.tone(1250, 0, 0.04, "square", 0.05); break;
     case "pinch": burst(a, 3); if (mine) { Sound.tone(260, 0, 0.18, "square", 0.18, 100); buzz(90); } break;
-    case "cross": plus(a, 1); break;
-    case "whip": if (mine) Sound.hiss(0, 0.07, 0.5, 2400); break;
+    case "cross": if (key === "duong") show.play(a, "reo", 700); plus(a, 1); break;
+    case "whip": show.play(a, "quat", 380); if (mine) Sound.hiss(0, 0.07, 0.5, 2400); break;
+    case "brake": show.play(a, "tru", 360); break;
     case "start": Sound.turn(); break;
     case "lap": if (mine) { const [x, z] = at(a); ui.pop(`Vòng ${Math.min(4, b + 1)}`, x, z, 3); Sound.open(); } break;
     case "finish": ui.tell(`${ui.name(a)} về đích!`); if (mine) Sound.win(); burst(a, 5); break;
     case "light": Sound.tone(a === 1 ? 990 : a === 2 ? 660 : 330, 0, 0.16, "square", 0.12); if (a === 3) buzz(40); break;
-    case "caught": burst(a, 3); if (mine) { Sound.down(); buzz([90, 40, 90]); const p = f.ps[a]; ui.pop("Bị bắt!", p.x, p.z, 2.2); } break;
+    case "caught": burst(a, 3); show.play(a, "dau", 900); if (mine) { Sound.down(); buzz([90, 40, 90]); const p = f.ps[a]; ui.pop("Bị bắt!", p.x, p.z, 2.2); } break;
     case "crash": burst(a, 5); Sound.tone(180, 0, 0.2, "square", mine ? 0.24 : 0.1, 50); if (mine) buzz([120, 50, 160]); break;
-    case "boo": { const [x, z] = at(a); show.puff(x, z, 10, 0.4, 0.13, 3.2); Sound.tone(280, 0, 0.18, "sawtooth", mine ? 0.14 : 0.06, 520); break; }
+    case "boo": { show.play(a, "hu", 560); const [x, z] = at(a); show.puff(x, z, 10, 0.4, 0.13, 3.2); Sound.tone(280, 0, 0.18, "sawtooth", mine ? 0.14 : 0.06, 520); break; }
     case "pen": plus(a, c ? 3 : 1); if (!mine) Sound.tone(900, 0, 0.05, "triangle", 0.04, 600); break;
     case "bonk": { show.mem[a].swing = show.now; const [x, z] = at(a); show.stars(x + Math.sin(turn(f.ps[a].f)) * 0.9, 1.3, z + Math.cos(turn(f.ps[a].f)) * 0.9, 3); Sound.tone(210, 0, 0.1, "square", mine ? 0.2 : 0.08, 70); plus(a, c ? 5 : 1); break; }
-    case "throw": if (mine) Sound.hiss(0, 0.1, 0.3, 1000); break;
+    case "throw": show.play(a, "nem", 440); if (mine) Sound.hiss(0, 0.1, 0.3, 1000); break;
     case "hush": Sound.alarm(); buzz([80, 40, 80]); break;
     case "music": Sound.turn(); break;
     case "sit": burst(a, 2); if (mine) Sound.pick(); break;
     default:
   }
 }
+
+/** Ai thắng vòng vừa xong. */
+const winners = ({ show }) => (show?.rows || []).filter((r) => r.gain === show.best && r.gain > 0).map((r) => r.id);
+/** Động tác hiện ngay lúc mình bấm nút, không đợi máy chủ. Chỉ là hình. */
+const NOW = { bong: ["da", 480], dua: ["quat", 380], den: ["tru", 360], vit: ["hu", 560] };
 
 /* ── Sân chơi ── */
 const PODIUM = [[0, -0.8, 2.09, 0], [-2.05, -0.8, 1.54, 0.3], [2.05, -0.8, 1.14, -0.3], [-3.3, 1.9, 0, 0.3], [-1.1, 2.2, 0, 0.2], [1.2, 2.2, 0, -0.3]];
@@ -257,7 +263,7 @@ function Arena({ view, me, isHost, ctl, tierUp, onRetry, onLeave }) {
   const [state, setState] = useState("load"); // load | ok | fail (chưa tải được) | no3d
   const [, redraw] = useState(0); const [news, setNews] = useState([]); const [who, setWho] = useState(null); const [more, setMore] = useState(false);
   const lie = useLie(); const dirty = useRef(false); const [size, setSize] = useState({ w: 0, h: 0 });
-  const hit = () => { if (!Bit.press()) return; const { s, seat } = Bit; const m = show.current.mem[seat]; if (s.key === "chuot" && m) m.swing = show.current.now; if (["huc", "bom", "mua", "zombie", "xu", "to", "bong", "duong", "ghe"].includes(s.key) && Bit.mine.p.cool <= 0) Sound.hiss(0, 0.12, 0.2, 700); else if (["sap", "nhay"].includes(s.key) && Bit.mine.p.cool <= 0) Sound.tone(330, 0, 0.14, "triangle", 0.13, 640); buzz(12); };
+  const hit = () => { if (!Bit.press()) return; const { s, seat } = Bit; const m = show.current.mem[seat]; if (s.key === "chuot" && m) m.swing = show.current.now; if (Bit.live && Bit.on && Bit.mine.p.cool <= 0 && !(Bit.mine.p.stun > 0) && NOW[s.key]) show.current.play(seat, ...NOW[s.key]); if (["huc", "bom", "mua", "zombie", "xu", "to", "bong", "duong", "ghe"].includes(s.key) && Bit.mine.p.cool <= 0) Sound.hiss(0, 0.12, 0.2, 700); else if (["sap", "nhay"].includes(s.key) && Bit.mine.p.cool <= 0) Sound.tone(330, 0, 0.14, "triangle", 0.13, 640); buzz(12); };
   useKeys(hit);
   useLayoutEffect(() => { Bit.use(me, phase === "FIGHT"); }, [me, phase, view.no]);
   useEffect(() => { Bit.onChange = () => { dirty.current = true; }; redraw((n) => n + 1); return () => { Bit.onChange = () => {}; }; }, []);
@@ -278,7 +284,7 @@ function Arena({ view, me, isHost, ctl, tierUp, onRetry, onLeave }) {
     const podium = (g, dt) => {
       const v = now.current; const list = ranked(v).slice(0, 6); const k = `buc|${v.gid}`;
       if (k !== key) { key = k; const colors = list.map((p) => hue(v, p)); g.load("buc", list.map((p, i) => ({ ...dressed(p.avatar), color: colors[i] }))); names(list.map((p, i) => [`${p.id === me ? "Bạn" : p.name.slice(0, 10)} · ${p.pts}`, colors[i], p.id === me])); }
-      g.draw({ ps: list.map((p, i) => { const [x, z, y, a] = PODIUM[i]; return { x, z, y, a, act: i < 3 || p.won ? "mung" : "dung", s: 1 }; }) }, dt);
+      g.draw({ ps: list.map((p, i) => { const [x, z, y, a] = PODIUM[i]; return { x, z, y, a, act: i < 3 || p.won ? "mung" : "votay", kind: i % 3, s: 1 }; }) }, dt);
       list.forEach((p, i) => { const [x, z, y] = PODIUM[i]; label3(g, i, x, z, y + 2.55, true); });
     };
     const loop = (t) => {
@@ -299,7 +305,7 @@ function Arena({ view, me, isHost, ctl, tierUp, onRetry, onLeave }) {
       }
       f.own = s.own; f.b = f.b || {}; f.a = f.a || f.b;
       const ui = { me: seat, pop, tell, name: (i) => (i === seat ? "Bạn" : find(s.ids[i])?.name || "Một người") };
-      S.now = clockNow; for (const e of Bit.fx.splice(0)) react(e, f, S, ui);
+      S.now = clockNow; f.on = Bit.on; S.end = now.current.phase === "SCORE" ? new Set(winners(now.current).map((id) => s.ids.indexOf(id))) : null; for (const e of Bit.fx.splice(0)) react(e, f, S, ui);
       const out = S.frame(f, sec, clockNow); g.draw(out, sec);
       out.ps.forEach((q, i) => { const mineHid = q.prop && (i === seat || seat !== s.x.q); label3(g, i, q.x, q.z, q.y + (out.hold === i ? 3.55 : q.load ? 2.45 + q.load * 0.1 : 2.3), (!q.hide || mineHid) && q.gone === undefined); });
       Music.hush(s.key === "ghe" && Bit.on && !f.b.p);
@@ -424,17 +430,5 @@ export const BitRules = () => (
   </>
 );
 
-/** Tranh trên thẻ chọn game: bục trao giải với ba người. */
-export const BitArt = ({ className = "" }) => {
-  const L = { stroke: "#0B0B0F", strokeWidth: 3, strokeLinejoin: "round" };
-  const head = (x, y, c, ear, k) => (<g key={k} transform={`translate(${x} ${y})`}><path d="M-17 34 Q-20 10 0 10 Q20 10 17 34 Z" fill={c} {...L} />{ear}<circle r="19" cy="-6" fill={["#FFB35C", "#7ED957", "#F7F7FB"][k]} {...L} /><circle cx="-7" cy="-7" r="3" /><circle cx="7" cy="-7" r="3" /><path d="M-6 2 Q0 9 6 2" fill="none" {...L} strokeWidth="2.6" /><path d={`M-17 18 L-30 ${k ? 6 : -4}`} {...L} strokeWidth="9" strokeLinecap="round" /><path d={`M-17 18 L-30 ${k ? 6 : -4}`} stroke={c} strokeWidth="4.5" strokeLinecap="round" /><path d={`M17 18 L30 ${k ? 6 : -4}`} {...L} strokeWidth="9" strokeLinecap="round" /><path d={`M17 18 L30 ${k ? 6 : -4}`} stroke={c} strokeWidth="4.5" strokeLinecap="round" /></g>);
-  const cat = <><path d="M-17 -14 L-15 -32 L-4 -23 Z" fill="#FFB35C" {...L} /><path d="M17 -14 L15 -32 L4 -23 Z" fill="#FFB35C" {...L} /></>; const frog = <><circle cx="-10" cy="-24" r="8" fill="#7ED957" {...L} /><circle cx="10" cy="-24" r="8" fill="#7ED957" {...L} /></>; const panda = <><circle cx="-14" cy="-20" r="8" fill="#20242E" {...L} /><circle cx="14" cy="-20" r="8" fill="#20242E" {...L} /></>;
-  return (
-    <svg viewBox="0 0 300 170" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      {Array.from({ length: 12 }, (_, i) => <path key={i} d={`M150 150 L${150 + 320 * Math.cos((i * Math.PI) / 6)} ${150 + 320 * Math.sin((i * Math.PI) / 6)} L${150 + 320 * Math.cos((i * Math.PI) / 6 + 0.26)} ${150 + 320 * Math.sin((i * Math.PI) / 6 + 0.26)} Z`} fill="#fff" opacity=".12" />)}
-      {[[122, 92, 56, "#FFC93C", "1"], [62, 112, 60, "#D5DEEA", "2"], [178, 122, 60, "#E59A5A", "3"]].map(([x, y, w, c, t]) => <g key={t}><rect x={x} y={y} width={w} height="90" rx="4" fill={c} {...L} /><text x={x + w / 2} y={y + 36} textAnchor="middle" fontSize="28" fontWeight="900" fill="#0B0B0F">{t}</text></g>)}
-      {head(150, 60, "#1D7BFF", cat, 0)}{head(92, 80, "#EF4444", frog, 1)}{head(208, 90, "#9B4DFF", panda, 2)}
-      {[["#FFE14D", 30, 40, 20], ["#4ADE80", 60, 26, -30], ["#FF7AC0", 252, 34, 40], ["#FFE14D", 272, 78, -15], ["#7DD3FC", 28, 92, 60], ["#EF4444", 236, 70, 10]].map(([c, x, y, a], i) => <rect key={i} x={x} y={y} width="7" height="13" rx="2" fill={c} {...L} strokeWidth="2" transform={`rotate(${a} ${x} ${y})`} />)}
-    </svg>
-  );
-};
+/** Hình trên thẻ chọn game, chụp từ chính nhân vật và bãi biển của trò Cướp Xu. Thay hình: ghi đè icon/the-bitparty.webp, cỡ 1280x569. */
+export const BitArt = ({ className = "" }) => <img src="the-bitparty.webp" alt="" draggable="false" data-testid="bit-art" className={`${className} object-cover object-[50%_41%]`} />;

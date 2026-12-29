@@ -44,7 +44,7 @@ const toon = (o = {}) => new THREE.MeshToonMaterial({ gradientMap: ramp, ...o })
 /** Viền đen: vẽ mặt trong của một bản phình ra. union: các khối chồng nhau chỉ có một đường viền chung. */
 const hull = (th, col, union) => new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: !union, uniforms: { th: { value: th }, c: { value: new THREE.Color(col).convertLinearToSRGB() } },
-  vertexShader: "uniform float th;void main(){vec4 p=vec4(position,1.);vec3 n=normal;\n#ifdef USE_INSTANCING\np=instanceMatrix*p;n=mat3(instanceMatrix)*n;\n#endif\nvec4 m=modelViewMatrix*p;m.xyz+=normalize(normalMatrix*n)*th;gl_Position=projectionMatrix*m;}",
+  vertexShader: "#include <skinning_pars_vertex>\nuniform float th;void main(){vec4 p=vec4(position,1.);vec3 n=normal;\n#ifdef USE_SKINNING\nmat4 b=bindMatrixInverse*getBoneMatrix(skinIndex.x)*bindMatrix;p=b*p;n=mat3(b)*n;\n#endif\n#ifdef USE_INSTANCING\np=instanceMatrix*p;n=mat3(instanceMatrix)*n;\n#endif\nvec4 m=modelViewMatrix*p;m.xyz+=normalize(normalMatrix*n)*th;gl_Position=projectionMatrix*m;}",
   fragmentShader: "uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}",
 });
 const MATS = {
@@ -93,5 +93,22 @@ function compile(group, { sticker } = {}) {
   return [...bins.values()].map(({ mat, order, list }) => ({ mat, order, geo: list.length > 1 ? mergeGeometries(list) : list[0] }));
 }
 const solid = (parts) => { const g = new THREE.Group(); parts.forEach(({ geo: x, mat, order }) => { const m = new THREE.Mesh(x, mat); m.renderOrder = order; g.add(m); }); return g; };
+/** Nhiều khúc cử động được (mỗi khúc là một Bone cùng các mảnh của nó) gộp thành vài lần vẽ: mỗi chất liệu một lần cho cả người. */
+function jointed(limbs) {
+  const bins = new Map();
+  limbs.forEach(({ parts }, i) => parts.forEach(({ geo: g, mat, order }) => {
+    const n = g.attributes.position.count; const c = g.clone(); const at = new Uint8Array(n * 4); const w = new Float32Array(n * 4); for (let k = 0; k < n; k++) { at[k * 4] = i; w[k * 4] = 1; }
+    c.setAttribute("skinIndex", new THREE.BufferAttribute(at, 4)); c.setAttribute("skinWeight", new THREE.BufferAttribute(w, 4)); c.clearGroups();
+    const b = bins.get(mat) || { order, list: [] }; b.list.push(c); bins.set(mat, b);
+  }));
+  const bones = new THREE.Skeleton(limbs.map((x) => x.bone), limbs.map(() => new THREE.Matrix4())); // hình của mỗi khúc đã nằm sẵn trong hệ của khúc đó
+  return [...bins].map(([mat, { order, list }]) => { const m = new THREE.SkinnedMesh(list.length > 1 ? mergeGeometries(list) : list[0], mat); m.renderOrder = order; m.frustumCulled = false; m.bind(bones, new THREE.Matrix4()); return m; });
+}
+/** Mọi người trong sân dùng chung một bảng khớp xương: mỗi khung chỉ gửi sang bộ vẽ một lần thay vì mỗi người một lần. */
+function crew(roots) {
+  const all = []; const skins = [];
+  roots.forEach((root) => { const mine = []; root.traverse((o) => o.isSkinnedMesh && mine.push(o)); if (!mine.length) return; const { bones } = mine[0].skeleton; mine[0].skeleton.dispose(); mine.forEach((m) => { const a = m.geometry.attributes.skinIndex; for (let i = 0; i < a.count; i++) a.setX(i, a.getX(i) + all.length); a.needsUpdate = true; skins.push(m); }); all.push(...bones); });
+  if (!all.length) return; const one = new THREE.Skeleton(all, all.map(() => new THREE.Matrix4())); skins.forEach((m) => m.bind(one, new THREE.Matrix4()));
+}
 
-export { INK, geo, box, slab, sph, cyl, cone, cap, tor, dome, bowl, patch, ext, poly, bolt, flame, shield, drill, star, tex, disc, line, ramp, toon, hull, MATS, part, G, tidy, compile, solid };
+export { INK, geo, box, slab, sph, cyl, cone, cap, tor, dome, bowl, patch, ext, poly, bolt, flame, shield, drill, star, tex, disc, line, ramp, toon, hull, MATS, part, G, tidy, compile, crew, jointed, solid };

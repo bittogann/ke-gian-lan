@@ -9,18 +9,20 @@ import * as THREE from "three";
 import { seeded } from "./bit-ve.js";
 
 const LAMPS = 6;
-const U = { uT: { value: 0 }, uLamp: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)) }, uGlow: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0)) }, uRim: { value: new THREE.Color("#ffffff") }, uFoot: { value: new THREE.Color("#000000") }, uCloud: { value: 0 }, uN: { value: 0 } };
+const U = { uT: { value: 0 }, uLamp: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)) }, uGlow: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0)) }, uRim: { value: new THREE.Color("#ffffff") }, uFoot: { value: new THREE.Color("#000000") }, uCloud: { value: 0 }, uN: { value: 0 }, uBake: { value: 0 } };
 
 const ramp = (() => { const n = 64; const d = new Uint8Array(n * 4); const s = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
   for (let i = 0; i < n; i++) { const t = i / (n - 1); const v = 0.4 + 0.33 * s(0.42, 0.52, t) + 0.27 * s(0.68, 0.8, t); d.fill(Math.round(v * 255), i * 4, i * 4 + 4); }
   const t = new THREE.DataTexture(d, n, 1); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })();
 
-const HEAD = `varying vec3 vW;uniform float uT;uniform vec4 uLamp[${LAMPS}];uniform vec3 uGlow[${LAMPS}];uniform vec3 uRim;uniform vec3 uFoot;uniform float uCloud;uniform int uN;
-vec3 lampAt(vec3 p,vec3 n){vec3 c=vec3(0.);for(int i=0;i<${LAMPS};i++){if(i>=uN)break;vec3 d=vec3(uLamp[i].x,uLamp[i].y,uLamp[i].z)-p;float q=max(0.,1.-length(d)/uLamp[i].w);c+=uGlow[i]*q*q*(.45+.55*max(0.,dot(n,normalize(d))));}return c;}
-float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+/** Vân loang và bóng mây, dùng chung cho mặt đất vẽ thật và nền đã chụp. */
+const NOISE = `float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
 float cloud(vec2 p){p=p*.16+vec2(uT*.045,uT*.02);return smoothstep(.42,.72,nz(p)*.65+nz(p*2.3)*.35);}
 `;
+const HEAD = `varying vec3 vW;uniform float uT;uniform vec4 uLamp[${LAMPS}];uniform vec3 uGlow[${LAMPS}];uniform vec3 uRim;uniform vec3 uFoot;uniform float uCloud;uniform float uBake;uniform int uN;
+vec3 lampAt(vec3 p,vec3 n){vec3 c=vec3(0.);for(int i=0;i<${LAMPS};i++){if(i>=uN)break;vec3 d=vec3(uLamp[i].x,uLamp[i].y,uLamp[i].z)-p;float q=max(0.,1.-length(d)/uLamp[i].w);c+=uGlow[i]*q*q*(.45+.55*max(0.,dot(n,normalize(d))));}return c;}
+${NOISE}`;
 const vert = (s) => { s.vertexShader = `varying vec3 vW;\n${s.vertexShader}`.replace("#include <project_vertex>", "#include <project_vertex>\nvec4 wq=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvW=(modelMatrix*wq).xyz;"); };
 
 const made = new Map();
@@ -56,6 +58,15 @@ function tufts(spots, cols) {
 }
 const light = (root) => root.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) o.material = lux(o.material); });
 
+/** Nước gợn sóng, lấp lánh, có bọt ở mép; đổi thẳng vào outgoingLight. */
+const water = (wet, foam) => `{vec2 p=vW.xz;float w=clamp(${wet},0.,1.);if(w>0.){
+        vec2 q=p*1.15;float a=0.;float t=uT*.7;
+        vec2 z=q;float c=0.;for(int i=0;i<3;i++){float k=float(i);z=q+vec2(cos(t*(1.-k*.25)-z.x*1.3)+sin(t+z.y*1.6),sin(t*(1.1-k*.2)-z.y*1.4)+cos(t-z.x*1.5))*.55;c+=1./(.35+abs(sin(z.x*1.9+t)+cos(z.y*2.1-t)));}
+        c=pow(clamp(c/6.5,0.,1.),2.2);
+        outgoingLight=mix(outgoingLight,outgoingLight*(.82+.3*nz(p*.5+t*.15))+vec3(.75,1.,.98)*c*.3,w);
+        float g=step(.986,h2(floor(p*7.)))*pow(.5+.5*sin(uT*3.+h2(floor(p*7.)+3.)*40.),8.);vec2 gc=fract(p*7.)-.5;outgoingLight+=w*g*vec3(1.)*max(0.,1.-6.*min(abs(gc.x)+abs(gc.y)*4.,abs(gc.y)+abs(gc.x)*4.));
+        ${foam ? `float d=${foam};float sh=smoothstep(.16,.0,abs(d-.42-.22*sin(uT*1.1+p.x*.35)-nz(p*2.)*.22))+.5*smoothstep(.09,.0,abs(d-1.15-.3*sin(uT*.8+p.y*.4)-nz(p*1.6)*.3));outgoingLight=mix(outgoingLight,vec3(.95,1.,1.),clamp(sh,0.,1.)*.75*w);` : ""}
+      }}`;
 /** Mặt đất. wet: biểu thức GLSL cho biết chỗ p (vec2) có phải nước không, từ 0 tới 1; shore: khoảng cách tới mép nước để vẽ bọt. */
 function earth(map, { bump = 3, gloss = 0.12, shine = 22, wet, foam } = {}) {
   const m = new THREE.MeshPhongMaterial({ map, bumpMap: map, bumpScale: bump, specular: new THREE.Color(gloss, gloss, gloss), shininess: shine }); m.userData.lux = true;
@@ -63,17 +74,10 @@ function earth(map, { bump = 3, gloss = 0.12, shine = 22, wet, foam } = {}) {
     Object.assign(s.uniforms, U); vert(s);
     s.fragmentShader = (HEAD + s.fragmentShader).replace("#include <opaque_fragment>", `
       vec3 wn=inverseTransformDirection(normal,viewMatrix);
-      outgoingLight*=1.-uCloud*cloud(vW.xz);
+      if(uBake<.5)outgoingLight*=1.-uCloud*cloud(vW.xz);
       outgoingLight+=diffuseColor.rgb*lampAt(vW,wn);
-      ${wet ? `{vec2 p=vW.xz;float w=clamp(${wet},0.,1.);if(w>0.){
-        vec2 q=p*1.15;float a=0.;float t=uT*.7;
-        vec2 z=q;float c=0.;for(int i=0;i<3;i++){float k=float(i);z=q+vec2(cos(t*(1.-k*.25)-z.x*1.3)+sin(t+z.y*1.6),sin(t*(1.1-k*.2)-z.y*1.4)+cos(t-z.x*1.5))*.55;c+=1./(.35+abs(sin(z.x*1.9+t)+cos(z.y*2.1-t)));}
-        c=pow(clamp(c/6.5,0.,1.),2.2);
-        outgoingLight=mix(outgoingLight,outgoingLight*(.82+.3*nz(p*.5+t*.15))+vec3(.75,1.,.98)*c*.3,w);
-        float g=step(.986,h2(floor(p*7.)))*pow(.5+.5*sin(uT*3.+h2(floor(p*7.)+3.)*40.),8.);vec2 gc=fract(p*7.)-.5;outgoingLight+=w*g*vec3(1.)*max(0.,1.-6.*min(abs(gc.x)+abs(gc.y)*4.,abs(gc.y)+abs(gc.x)*4.));
-        ${foam ? `float d=${foam};float sh=smoothstep(.16,.0,abs(d-.42-.22*sin(uT*1.1+p.x*.35)-nz(p*2.)*.22))+.5*smoothstep(.09,.0,abs(d-1.15-.3*sin(uT*.8+p.y*.4)-nz(p*1.6)*.3));outgoingLight=mix(outgoingLight,vec3(.95,1.,1.),clamp(sh,0.,1.)*.75*w);` : ""}
-      }}` : ""}
-      outgoingLight=max(vec3(0.),mix(vec3(dot(outgoingLight,vec3(.3,.59,.11))),outgoingLight,1.14));
+      ${wet ? `if(uBake<.5)${water(wet, foam)}` : ""}
+      if(uBake>1.5)outgoingLight*=.5;else outgoingLight=max(vec3(0.),mix(vec3(dot(outgoingLight,vec3(.3,.59,.11))),outgoingLight,1.14));
       #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `bit-earth${wet || ""}${foam || ""}`; return m;
@@ -95,10 +99,11 @@ function grain(x, W, H, k = 0.5, sizes = [1, 3.1]) { x.save(); x.setTransform(1,
 function veil(warm, dark, k) {
   const m = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uT: U.uT, a: { value: new THREE.Color(warm).convertLinearToSRGB() }, b: { value: new THREE.Color(dark).convertLinearToSRGB() }, k: { value: k } },
-    vertexShader: "varying vec2 v;void main(){v=position.xy;gl_Position=vec4(position.xy,0.,1.);}",
-    fragmentShader: `varying vec2 v;uniform float uT,k;uniform vec3 a,b;void main(){vec2 p=v*vec2(1.6,1.);float d=smoothstep(.95,2.05,length(p));float s=dot(p-vec2(-1.7,1.1),normalize(vec2(.62,-.55)));float w=dot(p-vec2(-1.7,1.1),normalize(vec2(.55,.62)));
+    // Mọi thứ ở đây loang rất mềm, nên tính ở các đỉnh của một lưới dày rồi nội suy: nhìn y hệt mà không tốn sức tô từng điểm.
+    vertexShader: `varying vec4 q;uniform float uT,k;uniform vec3 a,b;void main(){gl_Position=vec4(position.xy,0.,1.);vec2 p=position.xy*vec2(1.6,1.);float d=smoothstep(.95,2.05,length(p));float s=dot(p-vec2(-1.7,1.1),normalize(vec2(.62,-.55)));float w=dot(p-vec2(-1.7,1.1),normalize(vec2(.55,.62)));
       float ray=(.5+.5*sin(w*5.+uT*.12))*(.55+.45*sin(w*11.7-uT*.17+1.3));ray=max(0.,ray)*exp(-s*.85)*smoothstep(1.5,.2,abs(w));float g=ray*k+exp(-length(p-vec2(-1.6,1.))*1.5)*k*.9;
-      gl_FragColor=vec4(a*g+b*d*.0,d*.32);gl_FragColor.rgb+=b*d*.32;}` });
-  const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; q.renderOrder = 99; return q;
+      q=vec4(a*g+b*d*.32,d*.32);}`,
+    fragmentShader: "varying vec4 q;void main(){gl_FragColor=q;}" });
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2, 72, 40), m); q.frustumCulled = false; q.renderOrder = 99; return q;
 }
-export { LAMPS, U, earth, grain, light, lux, tufts, veil };
+export { LAMPS, NOISE, U, earth, grain, light, lux, tufts, veil, water };

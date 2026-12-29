@@ -6,11 +6,12 @@
  * Bóng đổ chỉ tính lại khi có gạch vỡ; người, bom và đồ dùng bóng tròn vẽ sẵn. Máy chậm thì tự giảm độ nét.
  */
 import * as THREE from "three";
-import { INK, geo, box, sph, cyl, cone, cap, tor, dome, patch, ext, star, tex, disc, line, toon, MATS, part, G, tidy, compile, solid } from "./boom-hinh.js";
+import { INK, geo, box, sph, cyl, cone, cap, tor, dome, patch, ext, star, tex, disc, line, toon, MATS, part, G, tidy, compile, crew, solid } from "./boom-hinh.js";
 import { BURN, TALL, WARN, WIDE, sec, things } from "../game/boom-config.js";
 import { ringOf, ringsAt } from "../game/boom-luat.js";
 import { MAPS } from "./boom-map.js";
 import { SHIRTS, hero } from "./boom-nguoi.js";
+import { move } from "./boom-dong.js";
 import { BOMBS } from "./boom-bom.js";
 import { BOSS } from "./boom-trum.js";
 
@@ -24,7 +25,7 @@ class Pool {
     this.max = max; this.n = 0;
     this.meshes = parts.map(({ geo: g, mat, order }) => {
       const m = new THREE.InstancedMesh(g, mat, max);
-      m.frustumCulled = false; m.renderOrder = order; m.count = 0;
+      m.frustumCulled = false; m.renderOrder = order; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.castShadow = !!cast && !(mat instanceof THREE.ShaderMaterial); m.receiveShadow = !!receive && m.castShadow;
       scene.add(m); return m;
     });
@@ -36,7 +37,7 @@ class Pool {
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s);
     this.meshes.forEach((m) => m.setMatrixAt(this.n, _m)); this.n++;
   }
-  end() { this.meshes.forEach((m) => { m.count = this.n; m.visible = this.n > 0; m.instanceMatrix.needsUpdate = true; }); }
+  end() { this.meshes.forEach((m) => { m.count = this.n; m.visible = this.n > 0; if (!this.n) return; const a = m.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 16); a.needsUpdate = true; }); }
 }
 
 /** Tia lửa ở đầu ngòi. */
@@ -137,7 +138,7 @@ class BoomScene {
     Object.assign(sun.shadow.camera, { left: -w / 2 - 2, right: w / 2 + 2, top: h / 2 + 2, bottom: -h / 2 - 2, far: 40 }); sun.shadow.normalBias = 0.03; sun.shadow.bias = -0.0006;
     scene.add(sun, new THREE.AmbientLight(...map.air));
     this.sun = sun;
-    this.heroes = who.map((x) => { const o = hero(x); scene.add(o.root); o.base = base(x.color); o.root.add(o.base); o.turn = 0; o.walk = Math.random() * 6; o.fall = 0; return o; });
+    this.heroes = who.map((x) => { const o = hero(x); scene.add(o.root); o.base = base(x.color); o.root.add(o.base); o.turn = 0; o.walk = Math.random() * 6; o.fall = 0; return o; }); crew(this.heroes.map((o) => o.root));
     this.blasts = []; this.bits = []; this.puffs = [];
     this.rings = [...Array(n).keys()].map((i) => ringOf({ w, h }, i));
     this.kind = kinds(kit.bricks.length);
@@ -243,19 +244,17 @@ class BoomScene {
     f.ps.forEach((p, i) => {
       const o = this.heroes[i];
       if (!o) return;
-      if (!p.alive) { const was = o.fall; o.fall += dt; if (o.fall > 0.9) { if (p.out) this.outsider(o, p, T, dt, was <= 0.9); else o.root.visible = false; return; } } else o.fall = 0;
+      if (!p.alive) { const was = o.fall; o.fall += dt; if (o.fall > 0.9) { if (p.out) this.outsider(o, p, T, dt, was <= 0.9, i, f.fly?.find((b) => b.seat === i)); else o.root.visible = false; return; } } else o.fall = 0;
       o.root.scale.setScalar(1.14); o.base.visible = p.alive;
       o.root.visible = p.alive ? !p.blink || Math.sin(T * 34) > -0.2 : true;
       o.root.position.set(this.X(p.x), 0, this.Z(p.y));
       const want = [0, Math.PI, Math.PI / 2, 0, -Math.PI / 2][p.face] * 0.82 + (p.face === 1 ? 0.35 : 0); // hơi quay về phía người xem để luôn thấy mặt
       o.turn += Math.atan2(Math.sin(want - o.turn), Math.cos(want - o.turn)) * Math.min(1, dt * 16);
-      if (p.walk) o.walk += dt * 13;
-      const s = p.walk ? Math.sin(o.walk) : 0;
-      o.l.rotation.x = s * 0.85; o.r.rotation.x = -s * 0.85; o.al.rotation.x = -s * 0.9; o.ar.rotation.x = s * 0.9;
-      o.spin.rotation.set(-0.1, o.turn, 0); o.spin.position.y = p.walk ? Math.abs(Math.cos(o.walk)) * 0.05 : Math.sin(T * 2.6 + i) * 0.012;
+      const mine = f.bombs.filter((b) => b.seat === i).length; if (mine > (o.laid || 0)) o.put = T; o.laid = mine; // vừa đặt bom: cúi xuống đặt
+      const put = (T - (o.put ?? -9)) / 0.26; move(o, { walk: p.walk, act: p.trap ? "bong" : "", one: put < 1 && !p.trap ? ["dat", put] : null, calm: !p.alive }, dt, T, i, o.turn);
       if (p.trap) { // lơ lửng trong bóng, sắp hết giờ thì bóng rung mạnh
         const late = p.trap.left < 30; const y = 0.62 + Math.sin(T * 3 + i) * 0.06; const k = 1 + Math.sin(T * (late ? 24 : 5) + i) * (late ? 0.07 : 0.03);
-        o.spin.position.y = y - 0.42; o.spin.rotation.z = Math.sin(T * 2.4 + i) * 0.28; o.al.rotation.x = Math.sin(T * 11) * 1.1 - 1.4; o.ar.rotation.x = -Math.sin(T * 11) * 1.1 - 1.4;
+        o.spin.position.y = y - 0.42;
         P.bubble.add(o.root.position.x, y + 0.24, o.root.position.z, [k, 2 - k, k]);
       }
       if (!p.alive) { const k = Math.min(1, o.fall / 0.35); o.spin.rotation.set(-0.1 - k * 1.45, o.turn, 0); o.spin.position.y = Math.sin(k * Math.PI) * 0.5 + 0.12 * k; if (o.fall > 0.6) o.root.visible = Math.sin(T * 40) > 0; }
@@ -367,13 +366,12 @@ class BoomScene {
     } else if (world === "sai-gon" && wait <= 0) [1, -1].forEach((s, i) => P.show.add(this.X(a[i] % w), Math.abs(Math.sin(T * 20)) * 0.05, s * (k * (h + 3) - h / 2 - 1.5), 1, s > 0 ? 0 : Math.PI));
   }
   /** Người đã bị loại, đứng trên lan can quanh bàn. */
-  outsider(o, p, T, dt, fresh) {
+  outsider(o, p, T, dt, fresh, i, shot) {
     const { x, y, d } = p.out;
     if (fresh) this.poof(x, y, 6);
-    const moved = Math.abs(o.root.position.x - this.X(x)) + Math.abs(o.root.position.z - this.Z(y)) > 0.004; if (moved) o.walk += dt * 13;
+    const moved = Math.abs(o.root.position.x - this.X(x)) + Math.abs(o.root.position.z - this.Z(y)) > 0.004;
     o.root.visible = true; o.root.scale.setScalar(d === 3 ? 0.85 : 0.92); o.root.position.set(this.X(x), d === 1 ? 0.27 : d === 3 ? -0.35 : 0.45, this.Z(y)); // mép trên thì ló nửa người sau lan can, để đầu không bị màn hình cắt mất
-    const s = moved ? Math.sin(o.walk) * 0.8 : 0; o.l.rotation.x = s; o.r.rotation.x = -s; o.al.rotation.x = -s; o.ar.rotation.x = s;
-    o.turn = [0, 0.35, 0.6, 0, -0.6][d]; o.spin.rotation.set(-0.1, o.turn, 0); o.spin.position.y = Math.abs(Math.sin(T * 4)) * 0.05;
+    o.turn = [0, 0.35, 0.6, 0, -0.6][d]; move(o, { walk: moved, act: moved || shot ? "" : "votay", one: shot && shot.k < 0.7 ? ["nem", 0.3 + shot.k] : null }, dt, T, i, o.turn);
     if (p.me) this.pools.ring.add(o.root.position.x, o.root.position.y + 0.03, o.root.position.z, 0.42);
   }
   /** Bỏ thứ riêng của bàn cũ; hình khối dùng chung thì giữ lại cho hiệp sau. */
@@ -382,7 +380,7 @@ class BoomScene {
     this.scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
     this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose();
     this.sun.shadow.dispose?.();
-    [...(this.heroes || []).map((x) => x.root), this.around, this.hard, ...(this.foe ? [this.foe.o.root, ...(this.foe.o.loose || []), ...this.foe.fakes.map((x) => x.root), ...this.foe.arms] : [])].forEach((g) => g.traverse((o) => o.geometry?.dispose()));
+    [...(this.heroes || []).map((x) => x.root), this.around, this.hard, ...(this.foe ? [this.foe.o.root, ...(this.foe.o.loose || []), ...this.foe.fakes.map((x) => x.root), ...this.foe.arms] : [])].forEach((g) => g.traverse((o) => { o.geometry?.dispose(); o.skeleton?.dispose(); }));
     if (this.sea) { this.sea.geometry.dispose(); this.sea.material.map.dispose(); this.sea.material.dispose(); this.sea = null; }
     this.scene = null;
   }
@@ -402,14 +400,14 @@ function snap({ boss, act, bom, near, body, turn = 0.35, ...who }, px = 240) {
   let o;
   if (boss) { const b = BOSS[boss].make(); b.root.rotation.y = turn; b.loose?.forEach((x, i) => { x.position.set(-0.5 - Math.sin(i * 0.8 + 0.4) * 0.9, 0, -0.9 - i * 0.62); x.rotation.y = Math.cos(i * 0.8 + 0.4) * 0.8; }); BOSS[boss].pose(b, { act: act || "", k: 0.4 }, 0.3); o = G(b.root, b.loose || []); } else if (bom) { o = G(solid(compile(BOMBS[bom]())), solid(compile(spark()))); o.children[1].position.set(0.39, 0.9, 0.05); o.children[1].scale.setScalar(0.95); o.children[1].rotation.x = -0.5; } else { const h = hero(who); h.spin.rotation.y = body && SHIRTS[who.ao]?.back ? 0.85 : turn; // đồ sau lưng thì xoay nghiêng cho thấy
     h.al.rotation.x = 0.5; h.ar.rotation.x = -0.5; h.l.rotation.x = -0.35; h.r.rotation.x = 0.35; o = h.root; }
-  scene.add(o);
+  scene.add(o); o.updateMatrixWorld(true);
   const tall = boss || bom || near || body ? 0 : new THREE.Box3().setFromObject(o).max.y; // tai dài, mũ cao thì lùi ra cho đủ
   const [y, size] = boss ? (BOSS[boss].frame || [1.25, 4.2]) : bom ? [0.5, 1.3] : near ? [1.18, 1.5] : body ? (SHIRTS[who.ao]?.back ? [0.82, 1.95] : [0.72, 1.6]) : [Math.max(0.92, tall * 0.51), Math.max(2.15, tall * 1.2)];
   const far = size / 2 / Math.tan((5.5 * Math.PI) / 180); const up = 0.5;
   cam.position.set(0, y + Math.sin(up) * far, Math.cos(up) * far); cam.lookAt(0, y, 0); cam.updateMatrixWorld();
   gl.setPixelRatio(1); gl.setSize(px, px, false); gl.render(scene, cam);
   const url = gl.domElement.toDataURL("image/png");
-  scene.traverse((m) => m.geometry?.dispose());
+  scene.traverse((m) => { m.geometry?.dispose(); m.skeleton?.dispose(); });
   clearTimeout(rest); rest = setTimeout(() => { studio?.gl.dispose(); studio?.gl.forceContextLoss(); studio = null; }, 5000);
   return url;
 }

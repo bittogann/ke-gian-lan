@@ -7,7 +7,7 @@
  * Gốc của đầu ở giữa mặt, bán kính 0.38, mặt nhìn về trục z dương. Gốc của thân ở dưới chân, thân nằm giữa 0.15 và 0.69.
  */
 import * as THREE from "three";
-import { G, INK, bolt, box, cap, compile, cone, cyl, disc, dome, ext, flame, geo, line, part, patch, poly, solid, sph, star, tex, toon, tor } from "./boom-hinh.js";
+import { G, INK, bolt, box, cap, compile, cone, cyl, disc, dome, ext, flame, geo, jointed, line, part, patch, poly, solid, sph, star, tex, toon, tor } from "./boom-hinh.js";
 
 const SKIN = { a: "#fdc79b", b: "#b9713f", c: "#e0a06c", d: "#7c4a2d" };
 const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
@@ -214,6 +214,7 @@ const SHIRTS = {
 const straw = () => { const t = tex(256, 128, (x) => { x.fillStyle = "#f0cf7a"; x.fillRect(0, 0, 256, 128); for (let i = 0; i < 9; i++) line(x, [[0, 13 + i * 13.5], [256, 13 + i * 13.5]], "#c2903a", 3); }); return toon({ map: t }); };
 const mats = {};
 const skinMat = (k, f) => mats[k] || (mats[k] = toon({ map: f(), transparent: true, alphaTest: 0.02, polygonOffset: true, polygonOffsetFactor: -2 }));
+const NECK = 0.29; // tâm đầu cao hơn cổ bao nhiêu; đầu xoay quanh cổ
 /** who: { look: một dòng của AVATARS, hat: đội nón lá, color: màu đội hoặc màu riêng, nv: nhân vật mua, ao: áo mua }. */
 function hero({ look, hat, color, nv, ao }) {
   const who = PEOPLE[nv]; const top = SHIRTS[ao];
@@ -226,7 +227,7 @@ function hero({ look, hat, color, nv, ao }) {
     look.band && !hat && [part(tor(0.425, 0.042, Math.PI), look.band, [0, 0.03, -0.02, -0.2]), part(sph(0.08, 10), look.band, [0.3, 0.34, 0])],
   ];
   const head = G(!who?.bald && part(sph(0.38, 20), skin, [0, 0, 0, 0, 0, 0, round]), mask && part(patch(0.387, 0.92, 0.82, 1.62), "#fff", [0, 0, 0, 0, 0, 0, round], { map: mask, decal: true }), hair);
-  head.position.set(0, 0.93, 0.02); head.rotation.x = -0.42;
+  head.position.set(0, NECK, 0.02); head.rotation.x = -0.42;
   const own = who || top; // có đồ riêng thì màu đội chuyển sang khăn quàng
   const base = top ? top.color || "#ffffff" : who ? who.suit : color;
   const chest = [0, 0.42, 0, 0, 0, 0, [1, 1.02, 0.82]];
@@ -235,15 +236,14 @@ function hero({ look, hat, color, nv, ao }) {
     !own && part(patch(0.274, 0.8, 0.55, 1.6), "#fff", chest, { map: skinMat("jacket", jacket), decal: true }),
     top ? top.on?.() : who?.on, top?.back ? top.back() : who?.back?.(),
     own && [part(tor(0.19, 0.062), color, [0, 0.62, 0.03, Math.PI / 2 + 0.15]), !top && both((s) => part(cap(0.045, 0.12), color, [0.12 + s * 0.035, 0.52, 0.235, 0.2, 0, s * 0.45]))],
-    head,
   );
-  const limb = (g, x, y) => { const p = new THREE.Group(); p.position.set(x, y, 0); p.add(solid(compile(g, { sticker: true }))); return p; };
+  const limbs = []; const limb = (g, x, y) => { const p = new THREE.Bone(); p.position.set(x, y, 0); limbs.push({ bone: p, parts: compile(g, { sticker: true }) }); return p; };
   const leg = (s) => limb(G(part(cap(0.085, 0.1), who?.leg || "#26406e", [0, -0.1, 0]), part(box(0.19, 0.13, 0.29), who?.shoe || "#ffffff", [0.005 * s, -0.2, 0.05])), s * 0.12, 0.27);
   const arm = (s) => limb(G(part(cap(0.075, 0.15), top?.arm || who?.arm || color, [s * 0.05, -0.1, 0, 0, 0, s * 0.5]), part(sph(0.095, 12), who?.hand || skin, [s * 0.12, -0.22, 0.02])), s * 0.23, 0.55);
-  const bits = { body: solid(compile(trunk, { sticker: true })), l: leg(-1), r: leg(1), al: arm(-1), ar: arm(1) };
-  const spin = G(...Object.values(bits)); // xoay theo hướng đi
+  const bits = { body: limb(trunk, 0, 0), head: limb(head, 0, 0.93 - NECK), l: leg(-1), r: leg(1), al: arm(-1), ar: arm(1) };
+  const spin = G(...Object.values(bits), jointed(limbs)); // xoay theo hướng đi
   const root = G(spin); root.scale.setScalar(1.14);
-  spin.rotation.order = "YXZ";
+  spin.rotation.order = "YXZ"; bits.al.scale.setScalar(1.14); bits.ar.scale.setScalar(1.14);
   return { root, spin, ...bits };
 }
 
