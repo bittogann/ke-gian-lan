@@ -29,7 +29,7 @@ import { DrawGame, DrawRules, DrawScene, DrawSetup } from "./HoaSi.jsx";
 import { Ink } from "./bang-ve.js";
 import { BoomGame, BoomRules, BoomScene, BoomSetup } from "./DatBoom.jsx";
 import { loadBoom } from "./boom-anh.jsx";
-import { Clip } from "./tieng.js";
+import { BASIC, BOSSY, Clip } from "./tieng.js";
 import { Boom } from "./boom-may.js";
 import { WolfScene } from "./vai.jsx";
 import { Voice } from "./giong.js";
@@ -1724,9 +1724,9 @@ export default function KeGianLan() {
   useEffect(() => { if (view?.busy && !view.thinking && isHost && !thinking.current) ctl.act("BUSY", {}); }, [view?.busy, isHost]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Khung cảnh của Đặt Boom là một tệp riêng: tải sẵn từ phòng chờ.
-  useEffect(() => { if (view?.game === "boom") loadBoom().catch(() => {}); }, [view?.game]);
+  useEffect(() => { if (view?.game === "boom") { loadBoom().catch(() => {}); Clip.load(...BASIC); } }, [view?.game]);
   const hunting = view?.game === "boom" && view.settings.mode === "boss";
-  useEffect(() => { if (hunting) Clip.load("boss-hien", "boss-danh"); }, [hunting]);
+  useEffect(() => { if (hunting) Clip.load(...BOSSY); }, [hunting]);
 
   /* Âm thanh và rung theo diễn biến */
   const ended = phase === "END_GAME" ? `${view.rid}|${view.gid}` : "";
@@ -1744,7 +1744,7 @@ export default function KeGianLan() {
     else if (phase === "COMEBACK") Sound.alarm();
     else if (phase === "END_GAME") {
       const mine = view.players.find((p) => p.id === me);
-      if (mine?.won || (!mine?.role && view.game !== "boom")) Sound.win(); else Sound.lose();
+      if (mine?.won || (!mine?.role && view.game !== "boom")) (view.game === "boom" && Clip.play("thang")) || Sound.win(); else (view.game === "boom" && Clip.play("thua")) || Sound.lose();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phaseKey]);

@@ -146,7 +146,7 @@ const IDLE = `absolute left-4 bottom-4 opacity-70 ${RIM}`;
 const HELD = `absolute left-0 top-0 ${RIM}`;
 
 const press = (f) => ({ onPointerDown: (e) => { e.preventDefault(); f(); }, onContextMenu: (e) => e.preventDefault() });
-const drop = () => { if (Boom.outside) { if (Boom.toss()) { Sound.drop(); buzz(15); } } else if (Boom.drop()) { Sound.drop(); buzz(15); } };
+const drop = () => { if (Boom.outside ? Boom.toss() : Boom.drop()) { Clip.play("dat-bom") || Sound.drop(); buzz(15); } };
 const kick = () => { Boom.kick(); };
 function Buttons({ off, cool }) {
   const out = Boom.outside;
@@ -340,19 +340,21 @@ function Arena({ view, me, onRetry }) {
         else if (what === "a") Clip.play("boss-danh"); // đòn vừa giáng xuống, hoặc xe bắt đầu húc
         else if (what === "y") { g.slam(a, b); Sound.boom(0.5); buzz(30); }
         else if (what === "k") g.poof(a, b, 8);
-        else if (what === "z") { if (g.foe) g.foe.punch = 1; Sound.pick(); if (f.boss) pop("plus", b > 1 ? `-${a} x2` : `-${a}`, f.boss.x, f.boss.y, 2.6); }
-        else if (what === "v") { mood.mad = performance.now() + 2200; g.slam([], "rung"); Sound.down(); buzz([60, 40, 60]); }
+        else if (what === "z") { if (g.foe) g.foe.punch = 1; Clip.play("boss-dau") || Sound.pick(); if (f.boss) pop("plus", b > 1 ? `-${a} x2` : `-${a}`, f.boss.x, f.boss.y, 2.6); }
+        else if (what === "v") { mood.mad = performance.now() + 2200; g.slam([], "rung"); Clip.play("boss-gian") || Sound.down(); buzz([60, 40, 60]); }
         else if (what === "k!") { g.slam([], "rung"); g.poof(a, b, 14); Sound.boom(1); buzz([80, 40, 160]); }
         else if (what === "h") { if (a !== Boom.seat) Sound.drop(); }
-        else if (what === "t") { if (a === Boom.seat) { Sound.down(); buzz([80, 40, 80]); } else if (pal(a)) { Sound.tick(true); buzz(40); } }
-        else if (what === "r") { g.poof(f.ps[a].x, f.ps[a].y, 8); if (b >= 0) tell(`${nameOf(b)} cứu ${nameOf(a)}`); else if (s.boss) tell(`${nameOf(a)} mất một mạng`); if (a === Boom.seat || b === Boom.seat) { Sound.open(); buzz(40); } }
+        else if (what === "t") { if (a === Boom.seat) { Clip.play("bi-nhot") || Sound.down(); buzz([80, 40, 80]); } else if (pal(a)) { Sound.tick(true); buzz(40); } }
+        else if (what === "r") { g.poof(f.ps[a].x, f.ps[a].y, 8); if (b >= 0) tell(`${nameOf(b)} cứu ${nameOf(a)}`); else if (s.boss) tell(`${nameOf(a)} mất một mạng`); if (a === Boom.seat) Clip.stop("bi-nhot"); if (a === Boom.seat || b === Boom.seat) { Clip.play("vo-bong") || Sound.open(); buzz(40); } }
         else if (what === "g") { bricks = true; g.crumble(a); }
         else if (what === "s") { g.poof(f.ps[a].x, f.ps[a].y, 8); if (a === Boom.seat) { Sound.open(); buzz(60); } }
-        else if (what === "n") { if (a === Boom.seat) { Sound.pick(); pop("plus", MAPS[s.map]?.items[b] ? `${MAPS[s.map].items[b]}: ${ITEMS[b].name.toLowerCase()}` : ITEMS[b].name, f.ps[a].x, f.ps[a].y, 1.4); } }
+        else if (what === "n") { if (a === Boom.seat) { Clip.play("nhat-do") || Sound.pick(); pop("plus", MAPS[s.map]?.items[b] ? `${MAPS[s.map].items[b]}: ${ITEMS[b].name.toLowerCase()}` : ITEMS[b].name, f.ps[a].x, f.ps[a].y, 1.4); } }
         else if (what === "d") {
           g.poof(f.ps[a].x, f.ps[a].y, 8);
           tell(s.boss ? `${nameOf(a)} hết mạng` : how === 2 ? `${nameOf(a)} dính tường lửa` : b === a ? `${nameOf(a)} dính bom của mình` : b < 0 ? `${nameOf(a)} bị loại` : `${nameOf(b)} hạ ${nameOf(a)}`);
-          if (a === Boom.seat) { Sound.down(); buzz([120, 60, 200]); }
+          if (a === Boom.seat) Clip.stop("bi-nhot");
+          if (!Clip.play("bi-loai", a === Boom.seat ? 1 : 0.6) && a === Boom.seat) Sound.down(); // ai bị loại cũng nghe, người khác thì nhỏ hơn
+          if (a === Boom.seat) { buzz([120, 60, 200]); }
         }
       }
       if (bangs) { Sound.boom(Math.min(1, 0.55 + bangs * 0.15)); buzz(25); }
@@ -515,8 +517,9 @@ export function BoomGame(props) {
   const { view, me } = props;
   const [turn, setTurn] = useState(0); // tăng lên thì dựng lại cả cảnh
   const by = view.show?.by; const mate = view.players.find((p) => p.id === me);
+  const lost = mate?.inGame && (view.show?.boss === "lose" || !!by || Number.isInteger(view.show?.team)); // hòa thì không tính là thua
   const ours = view.show?.boss === "win" || by === me || (Number.isInteger(view.show?.team) && mate?.inGame && mate.team === view.show.team);
-  useEffect(() => { if (view.phase === "FIGHT") { Sound.turn(); buzz(60); } else if (view.phase === "SCORE") { if (ours) Sound.win(); else Sound.open(); } }, [view.phase, view.no]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (view.phase === "FIGHT") { Sound.turn(); buzz(60); } else if (view.phase === "SCORE") { Clip.stop("bi-nhot"); if (ours) Clip.play("thang") || Sound.win(); else if (!lost || !Clip.play("thua")) Sound.open(); } }, [view.phase, view.no]); // eslint-disable-line react-hooks/exhaustive-deps
   if (view.phase === "END_GAME") return <BoomEnd {...props} />;
   return <Arena key={`${view.gid}|${turn}`} {...props} onRetry={() => setTurn((n) => n + 1)} />;
 }
