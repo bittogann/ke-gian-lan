@@ -3,7 +3,7 @@
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
 /** Game nào ít chỗ hơn thì ghi ở đây. */
-const SEATS = { boom: 4, bit: 6 };
+const SEATS = { boom: 4, bit: 6, vo: 4 };
 const seatsOf = (kind) => SEATS[kind] || MAX_PLAYERS;
 const MAX_WORDS = 3; // từ khóa và tên chủ đề dài tối đa 3 từ, đếm theo dấu cách
 const T = { reveal: 10, turn: 60, vote: 30, resolve: 8, comeback: 15 };

@@ -206,7 +206,7 @@ const MUSIC_SRC = (typeof window !== "undefined" && window.KGL_MUSIC) || "";
 const GAME_TRACKS = ["van-1", "van-2", "van-3", "van-4", "van-5"];
 /** Mỗi game một bộ nhạc: tracks phát ngẫu nhiên nối nhau, peak là bài lúc gay cấn (bỏ phiếu, 30 giây cuối). Không có tên ở đây thì dùng bộ chung. late: chỉ tải bài kế tiếp khi bài đang phát sắp hết, vì bài dài. */
 const SETS = { boom: { tracks: ["boom-1", "boom-2", "boom-3"], peak: "boom-cuoi", late: true } };
-SETS.bit = SETS.boom; // BitParty dùng chung nhạc với Đặt Boom
+SETS.bit = SETS.vo = SETS.boom; // BitParty và Võ Đài Loạn Đả dùng chung nhạc với Đặt Boom
 const COMMON = { tracks: GAME_TRACKS, peak: "bo-phieu" };
 const trackUrl = (key) => (key === "home" ? MUSIC_SRC : `nhac/${key}.mp3`);
 const PREFS = { vol: local.get("muted", false) ? 0 : 80, music: true, voice: true, buzz: true, big: false, ...local.get("prefs", {}) };

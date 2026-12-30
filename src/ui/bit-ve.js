@@ -25,6 +25,7 @@ const KIND = {
     for (let i = 0; i < 26; i++) { const y = r() * S; wavy(x, 0, y, S, y + any(r, -10, 10), any(r, -9, 9), tint(c, r() < 0.7 ? any(r, -0.3, -0.12) : 0.16), any(r, 2, 6)); }
     for (let i = 0; i < 2; i++) { const X = any(r, 40, 210); const Y = any(r, 40, 210); for (const [k, q] of [[17, -0.18], [11, -0.4], [5, -0.55]]) { x.beginPath(); x.ellipse(X, Y, k * 1.7, k, 0, 0, 7); x.fillStyle = tint(c, q); x.fill(); } }
   },
+  tre(x, c, r) { x.fillStyle = c; x.fillRect(0, 0, S, S); for (let i = 0; i < 40; i++) { const X = r() * S; stroke(x, [[X, 0], [X + any(r, -4, 4), S]], tint(c, r() < 0.5 ? any(r, -0.3, -0.1) : any(r, 0.1, 0.35)), any(r, 2, 7)); } },
   van(x, c, r) { // ván ghép
     for (let i = 0; i < 4; i++) { const q = tint(c, [-0.06, 0.1, -0.14, 0.03][i]); x.save(); x.translate(0, i * 64); x.beginPath(); x.rect(0, 0, S, 64); x.clip(); x.fillStyle = q; x.fillRect(0, 0, S, 64); for (let k = 0; k < 7; k++) { const y = r() * 64; wavy(x, 0, y, S, y, any(r, -6, 6), tint(q, any(r, -0.28, -0.1)), any(r, 2, 4)); } x.fillStyle = tint(c, -0.62); x.fillRect(0, 59, S, 5); x.fillStyle = tint(q, 0.28); x.fillRect(0, 0, S, 4); for (const X of [16, S - 16]) { x.beginPath(); x.arc(X, 32, 5, 0, 7); x.fillStyle = tint(c, -0.55); x.fill(); } x.restore(); }
   },

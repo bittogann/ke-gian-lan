@@ -72,6 +72,16 @@ const jobs = {
     const r = await env.DB.prepare("SELECT v FROM bots WHERE k = ?").bind(game).first();
     return { brain: r ? JSON.parse(r.v) : fresh(game) };
   },
+  /** Điểm hạng Võ Đài của vài người. Ai chưa đấu ván nào thì là 0. */
+  async voRank({ uids }, { env }) {
+    const { results } = await env.DB.prepare(`SELECT uid, pts FROM vo WHERE uid IN (${uids.map(() => "?").join(",")})`).bind(...uids).all();
+    return { pts: { ...Object.fromEntries(uids.map((u) => [u, 0])), ...Object.fromEntries(results.map((r) => [r.uid, r.pts])) } };
+  },
+  /** Cộng, trừ điểm hạng Võ Đài: rows [mã tài khoản, điểm, có thắng không]. Không bao giờ dưới 0; một ván chỉ tính một lần dù gọi lại. */
+  async voGive({ game, rows }, { env }) {
+    await env.DB.batch(rows.map(([u, d, won]) => env.DB.prepare("INSERT INTO vo (uid, pts, games, wins, last) SELECT id, MAX(0, ?2), 1, ?3, ?4 FROM users WHERE id = ?1 ON CONFLICT (uid) DO UPDATE SET pts = MAX(0, pts + ?2), games = games + 1, wins = wins + ?3, last = ?4 WHERE last <> ?4").bind(u, d, won, game)));
+    return { ...await jobs.voRank({ uids: rows.map(([u]) => u) }, { env }), given: true };
+  },
   /** Hết ván: rút kinh nghiệm. Hai phòng cùng xong một lúc thì có thể mất bài học của một ván, không sao. */
   async learn({ game, rows, levels }, { env }) {
     const r = await env.DB.prepare("SELECT v FROM bots WHERE k = ?").bind(game).first();

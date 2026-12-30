@@ -1,6 +1,6 @@
 # Kẻ Gian Lận
 
-Game tiệc tùng online tiếng Việt, gồm năm game: Gián Điệp, Ma Sói, Họa Sĩ Tay Mơ (vẽ và đoán), Đặt Boom (đặt bom 2.5D) và BitParty (20 trò ngắn). Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
+Game tiệc tùng online tiếng Việt, gồm sáu game: Gián Điệp, Ma Sói, Họa Sĩ Tay Mơ (vẽ và đoán), Đặt Boom (đặt bom 2.5D), BitParty (20 trò ngắn) và Võ Đài Loạn Đả (đánh văng nhau khỏi đài). Mã nguồn ở GitHub, Cloudflare tự đóng gói và đưa lên mạng mỗi khi nhánh `main` có thay đổi.
 
 ## Cấu trúc: đổi tính năng thì sửa ở đâu
 
@@ -13,7 +13,7 @@ Game tiệc tùng online tiếng Việt, gồm năm game: Gián Điệp, Ma Sói
 | `nhac/` | Nhạc và tiếng động | Thay hoặc thêm tệp mp3 |
 | `icon/` | Icon trên tab và màn hình điện thoại | Thay hình thì giữ nguyên tên và cỡ từng tệp. `icon-512-tron.png` cho máy Android cắt icon thành hình tròn. `manifest.webmanifest` cho game mở toàn màn hình khi thêm vào màn hình chính, hướng dẫn cài ở `src/ui/cai-game.jsx` |
 
-Bốn game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
+Sáu game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 
 | | Luật | Màn hình |
 |---|---|---|
@@ -23,6 +23,7 @@ Bốn game dùng chung phòng, tài khoản, chat, điểm và xếp hạng:
 | Họa Sĩ Tay Mơ | `src/game/draw.js`, `draw-config.js` | `src/ui/HoaSi.jsx`, bảng vẽ ở `src/ui/bang-ve.js` |
 | Đặt Boom | `src/game/boom.js`, bàn đấu `boom-luat.js`, bot `boom-bot.js`, boss `boom-trum.js`, số liệu `boom-config.js` | `src/ui/DatBoom.jsx`, cảnh 2.5D `src/ui/boom-canh.js`, các bản đồ `src/ui/boom-map.js`, chất liệu bề mặt `src/ui/boom-chat.js`, nhân vật và áo `src/ui/boom-nguoi.js`, động tác `src/ui/boom-dong.js`, bom mua bằng xu `src/ui/boom-bom.js`, ảnh cho cửa hàng `src/ui/boom-anh.jsx`, boss `src/ui/boom-trum.js`, khối dựng hình `src/ui/boom-hinh.js`, đường mạng nhanh `src/ui/boom-may.js` |
 | BitParty | `src/game/bit.js`, luật `bit-luat.js` và `bit-tro.js`, bot `bit-bot.js`, gói tin `bit-mang.js`, số liệu `bit-config.js` | `src/ui/BitParty.jsx`, cảnh 2.5D `src/ui/bit-canh.js`, chụp nền đứng yên cho nhẹ máy `src/ui/bit-nen.js`, 20 sân `src/ui/bit-san.js`, đồ vật `src/ui/bit-vat.js`, vân bề mặt `src/ui/bit-ve.js`, ánh sáng `src/ui/bit-sang.js`, lúc nào làm động tác gì `src/ui/bit-dien.js` (các động tác ở `boom-dong.js`), đường mạng nhanh `src/ui/bit-may.js` |
+| Võ Đài Loạn Đả | `src/game/vo.js`, luật `vo-luat.js`, bot `vo-bot.js`, gói tin `vo-mang.js`, số liệu `vo-config.js` | `src/ui/VoDai.jsx`, cảnh 2.5D `src/ui/vo-canh.js`, ba võ đài `src/ui/vo-san.js`, nhân vật `src/ui/vo-si.js`, thế đánh `src/ui/vo-the.js`, hiệu ứng `src/ui/vo-hieu.js`, vũ khí `src/ui/vo-do.js`, huy hiệu hạng `src/ui/vo-huy.js`, đường mạng nhanh `src/ui/vo-may.js` |
 
 - **Thêm vai Ma Sói:** khai báo trong `ROLES` và `SPECIALS` (`wolf-config.js`), xử lý việc của vai trong `wolf.js`, vẽ hình trong `ART` (`vai.jsx`).
 - **Thêm một thứ để thả vào người khác** (như cà chua), hoặc đổi giá: sửa `TOSSES` (`config.js`), không có `price` là miễn phí, vẽ hình và cảnh trong `src/ui/cam-xuc.jsx`, tiếng ở `Sound.toss` (`chung.jsx`). Lúc nào được thả do `tossable()` trong `config.js` quyết định; đừng mở vào ban đêm Ma Sói, sẽ lộ vai.
@@ -188,3 +189,10 @@ Xu điểm danh và nhiệm vụ không tính vào mức tối đa mỗi ngày c
 - Đổi chữ, luật ngắn, cỡ sân, vật cản của từng trò: `GAMES` trong `src/game/bit-config.js`.
 - Kẻ phá hoại và người đang hóa đồ vật là bí mật: mọi gói tin đều đi qua `lens()` trong `src/game/bit-mang.js` trước khi tới từng máy.
 - Thử: `node tests/bit.mjs` (thêm `TRO=huc VAN=100` để cho bot chơi một trò 100 vòng), `bit-mang` (mạng yếu), `bit-phong` (máy chủ), `bit-man-hinh` (trình duyệt).
+
+## Võ Đài Loạn Đả
+
+- Từ 2 đến 4 người, có bot, đánh lẻ hoặc 2 đấu 2. Đổi sức của từng môn phái: `SCHOOLS` trong `src/game/vo-config.js` (`pow` sức đánh, `run` tốc độ, `heavy` độ khó bị văng). Đổi xong chạy `node tests/vo-can.mjs 60` để xem 8 phái có còn cân nhau không.
+- Năm hạng và mức điểm: `RANKS_VO`, điểm cộng trừ mỗi trận: `PRIZE` và `PRIZE_TEAM`, cùng tệp đó. Điểm lưu ở bảng `vo` (`migrations/0013_vo_dai.sql`). Trận có bot không tính.
+- Ảnh 8 phái: `icon/vo-….webp`, ảnh trên thẻ chọn game: `icon/the-vodai.webp`.
+- Thử: `node tests/vo.mjs` (luật), `vo-mang` (mạng yếu), `vo-phong` (máy chủ), `vo-man-hinh` (trình duyệt).

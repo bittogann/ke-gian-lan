@@ -94,7 +94,7 @@ function BoomShop({ user, purse, busy, send, onAccount, onFace }) {
       {Object.entries(DECOR).filter(([, d]) => d.slot === slot).map(([x, d]) => tile(x, slot === "bom" ? <BombPic k={x} className={size} /> : <Doll i={mine.avatar} worn={x} color={COLOR} body={slot === "ao"} className={size} />, d.name, has(x) ? "Đã mua" : <><Coin size={16} />{d.price}</>))}
     </div>
     {slot === "nv" && <><h3 className="font-bold mt-4 mb-2">Nhân vật miễn phí</h3><div className="grid grid-cols-3 gap-2" data-testid="free">{AVATARS.map((_, i) => tile(`-${i}`, <Doll i={i} worn="" color={COLOR} className={size} />, `Nhân vật ${i + 1}`, "Miễn phí"))}</div></>}
-    <p className="mt-3 text-[13px] text-slate-400">Mua một lần, dùng mãi. Đồ này hiện trong Đặt Boom và BitParty, chỉ khác vẻ ngoài, không làm ai mạnh hơn. Khăn quàng và vòng dưới chân luôn mang màu đội.</p>
+    <p className="mt-3 text-[13px] text-slate-400">Mua một lần, dùng mãi. Đồ này hiện trong Đặt Boom, BitParty và Võ Đài Loạn Đả, chỉ khác vẻ ngoài, không làm ai mạnh hơn. Khăn quàng và vòng dưới chân luôn mang màu đội.</p>
   </>);
 }
 

@@ -247,4 +247,4 @@ function hero({ look, hat, color, nv, ao }) {
   return { root, spin, ...bits };
 }
 
-export { PEOPLE, SHIRTS, hero };
+export { PEOPLE, SHIRTS, hero, hairs, face, jacket, cloth, SKIN, skinMat, mats, straw };

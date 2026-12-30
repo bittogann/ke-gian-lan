@@ -29,10 +29,12 @@ import { DrawGame, DrawRules, DrawScene, DrawSetup } from "./HoaSi.jsx";
 import { Ink } from "./bang-ve.js";
 import { BoomGame, BoomRules, BoomScene, BoomSetup } from "./DatBoom.jsx";
 import { BitArt, BitGame, BitRules, BitSetup } from "./BitParty.jsx";
+import { VoArt, VoGame, VoRules, VoSetup } from "./VoDai.jsx";
 import { loadBoom } from "./boom-anh.jsx";
 import { BASIC, BOSSY, Clip } from "./tieng.js";
 import { Boom } from "./boom-may.js";
 import { Bit } from "./bit-may.js";
+import { Vo } from "./vo-may.js";
 import { WolfScene } from "./vai.jsx";
 import { Voice } from "./giong.js";
 import { Replay, ReplayButton } from "./xem-lai.jsx";
@@ -50,6 +52,7 @@ const GAMES = {
   draw: { name: "Họa Sĩ Tay Mơ", from: 2, about: "Vẽ cho cả phòng đoán, hoặc thi vẽ chấm sao.", Art: DrawScene, bg: "#0B7A55" },
   boom: { name: "Đặt Boom", from: 1, to: 4, about: "Đặt bom, né lửa. Đấu lẻ, đội 2 đấu 2, hoặc cùng nhau đánh boss.", Art: BoomScene, bg: "#1D6FD6" },
   bit: { name: "BitParty", from: 2, to: 6, about: "20 trò ngắn chơi liền tay: húc nhau, trốn tìm, zombie, đua trâu… Cộng điểm tìm vô địch.", Art: BitArt, bg: "#27A9CB" },
+  vo: { name: "Võ Đài Loạn Đả", from: 2, to: 4, about: "Chọn môn phái, tung chiêu cuối, đánh văng nhau khỏi đài. Có 5 hạng riêng từ Phàm Nhân tới Thần Vương.", Art: VoArt, bg: "#2F9BE0" },
 };
 const gameName = (view) => GAMES[view?.game]?.name || GAMES.spy.name;
 
@@ -116,7 +119,7 @@ function Rules({ game, onClose }) {
   return (
     <Sheet title="Cách chơi" onClose={onClose}>
       <div className="mb-4"><Segment label="Game" value={at} options={Object.entries(GAMES).map(([key, g]) => [key, g.name])} onChange={setAt} /></div>
-      {at === "wolf" ? <WolfRules /> : at === "draw" ? <DrawRules /> : at === "boom" ? <BoomRules /> : at === "bit" ? <BitRules /> : <SpyRules />}
+      {at === "wolf" ? <WolfRules /> : at === "draw" ? <DrawRules /> : at === "boom" ? <BoomRules /> : at === "bit" ? <BitRules /> : at === "vo" ? <VoRules /> : <SpyRules />}
     </Sheet>
   );
 }
@@ -566,7 +569,7 @@ const SpySetup = {
   },
 };
 
-const KITS = { spy: SpySetup, wolf: WolfSetup, draw: DrawSetup, boom: BoomSetup, bit: BitSetup };
+const KITS = { spy: SpySetup, wolf: WolfSetup, draw: DrawSetup, boom: BoomSetup, bit: BitSetup, vo: VoSetup };
 
 /** Chat phòng chờ: dải nhỏ ở đáy luôn hiện hai tin mới nhất, chạm vào thì mở khung đầy đủ. */
 function LobbyChat({ view, me, ctl }) {
@@ -1422,7 +1425,7 @@ export default function KeGianLan() {
   const [toast, setToast] = useState("");
 
   Ink.send = (d) => link.current?.live(d);
-  Boom.send = Bit.send = Ink.send;
+  Boom.send = Bit.send = Vo.send = Ink.send;
   const setApiKey = (k) => { setApiKeyState(k); local.set("apiKey", k); };
   /* Người bị ẩn: chỉ ẩn trên máy này, tới khi đóng trang. */
   const [muted, setMuted] = useState(() => session.get("muted", []));
@@ -1528,7 +1531,7 @@ export default function KeGianLan() {
         },
         state: (v, mine) => { setSecret(mine); receive(v); setScreen("room"); },
         photo: (k, data) => { if (cleanPhoto(data)) { Photos.set(k, data); if (raw.current) receive(raw.current); } },
-        live: (d) => ({ boom: Boom, bit: Bit }[raw.current?.game] || Ink).receive(d),
+        live: (d) => ({ boom: Boom, bit: Bit, vo: Vo }[raw.current?.game] || Ink).receive(d),
         score: (s) => {
           const before = tierOf(own.get("stats", null)?.points || 0);
           own.set("stats", { points: s.points, games: s.games, wins: s.wins });
@@ -1699,11 +1702,11 @@ export default function KeGianLan() {
     };
   }, []);
   people.crown = isHost && phase === "LOBBY" ? (id) => ctl.act("CROWN", id) : null;
-  people.kick = isHost && ["draw", "boom", "bit"].includes(view.game) && phase !== "LOBBY" ? (id) => ctl.kick(id) : null;
+  people.kick = isHost && ["draw", "boom", "bit", "vo"].includes(view.game) && phase !== "LOBBY" ? (id) => ctl.kick(id) : null;
   ctl.keyError = keyError;
   ctl.start = async () => {
     if (!isHost || view.busy || thinking.current) return;
-    if (["wolf", "boom", "bit"].includes(view.game)) { ctl.act("START"); return; }
+    if (["wolf", "boom", "bit", "vo"].includes(view.game)) { ctl.act("START"); return; }
     // Bình thường máy chủ tự nhờ AI. Chỉ khi hết lượt miễn phí và chủ phòng có key riêng thì mới dùng key đó.
     setKeyError("");
     if (!view.needKey || !detectKey(apiKey)) { ctl.act("THINK", hint.trim()); return; }
@@ -1726,8 +1729,8 @@ export default function KeGianLan() {
   // Chủ phòng tải lại trang giữa lúc AI đang nghĩ: bỏ lần đó để bấm lại được ngay.
   useEffect(() => { if (view?.busy && !view.thinking && isHost && !thinking.current) ctl.act("BUSY", {}); }, [view?.busy, isHost]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const arcade = view?.game === "boom" || view?.game === "bit";
-  // Khung cảnh của Đặt Boom và BitParty là một tệp riêng: tải sẵn từ phòng chờ.
+  const arcade = ["boom", "bit", "vo"].includes(view?.game);
+  // Khung cảnh của Đặt Boom, BitParty và Võ Đài Loạn Đả là một tệp riêng: tải sẵn từ phòng chờ.
   useEffect(() => { if (arcade) { loadBoom().catch(() => {}); Clip.load(...BASIC); } }, [view?.game]);
   const hunting = view?.game === "boom" && view.settings.mode === "boss";
   useEffect(() => { if (hunting) Clip.load(...BOSSY); }, [hunting]);
@@ -1794,6 +1797,7 @@ export default function KeGianLan() {
   else if (view.game === "wolf") body = <WolfGame {...common} secret={secret} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (view.game === "boom") body = <BoomGame {...common} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (view.game === "bit") body = <BitGame {...common} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
+  else if (view.game === "vo") body = <VoGame {...common} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (view.game === "draw") body = <DrawGame {...common} secret={secret} own={view.needKey ? <OwnKey value={apiKey} onChange={setApiKey} /> : null} tierUp={tierUp?.game === ended ? tierUp.name : ""} />;
   else if (phase === "ROLE_REVEAL") body = <RoleReveal {...common} />;
   else if (phase === "DISCUSSION") body = <Discussion {...common} />;

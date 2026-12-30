@@ -156,6 +156,7 @@ const routes = {
       db.prepare("UPDATE flags SET photo = '' WHERE uid = ?").bind(me.id),
       ...dropUser(db, me.id),
       ...dropItems(db, me.id),
+      db.prepare("DELETE FROM vo WHERE uid = ?").bind(me.id),
       dropResets(db, me.id),
       db.prepare("DELETE FROM users WHERE id = ?").bind(me.id),
       log(db, "delete", me.user),
@@ -245,7 +246,7 @@ const routes = {
     const [result, jobs] = {
       photo: () => ["Xóa ảnh", [set("photo = ''")]],
       name: () => ["Đổi tên", [set("name = ?", `Người chơi ${1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000)}`)]],
-      points: () => ["Xóa điểm", [set("points = 0, games = 0, wins = 0"), db.prepare("DELETE FROM weeks WHERE uid = ?").bind(t.id)]],
+      points: () => ["Xóa điểm", [set("points = 0, games = 0, wins = 0"), db.prepare("DELETE FROM weeks WHERE uid = ?").bind(t.id), db.prepare("DELETE FROM vo WHERE uid = ?").bind(t.id)]],
       ban: () => [days ? `Khóa ${days} ngày` : "Khóa vĩnh viễn", [set("banned = ?", days ? now + days * DAY : FOREVER), db.prepare("DELETE FROM sessions WHERE uid = ?").bind(t.id)]],
       unban: () => ["Mở khóa", [set("banned = 0")]],
     }[action]?.() || [];

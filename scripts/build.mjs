@@ -36,8 +36,8 @@ try {
   const css = readFileSync(join(tmp, "out.css"), "utf8");
   const bundle = await esbuild.build({ entryPoints: ["src/ui/main.jsx"], bundle: true, minify: true, charset: "utf8", target: ["es2020", "safari15"], define: { "process.env.NODE_ENV": '"production"' }, write: false, logLevel: "warning" });
   const js = bundle.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-  // Khung cảnh 2.5D của Đặt Boom và BitParty chung một tệp riêng (bit-canh.js kéo theo boom-canh.js), chỉ người chơi hai game đó mới tải.
-  const boom = (await esbuild.build({ entryPoints: ["src/ui/bit-canh.js"], bundle: true, minify: true, charset: "utf8", target: ["es2020", "safari15"], format: "iife", legalComments: "none", write: false, logLevel: "warning" })).outputFiles[0].text;
+  // Khung cảnh 2.5D của Đặt Boom, BitParty và Võ Đài Loạn Đả chung một tệp riêng (vo-canh.js kéo theo bit-canh.js và boom-canh.js), chỉ người chơi ba game đó mới tải.
+  const boom = (await esbuild.build({ entryPoints: ["src/ui/vo-canh.js"], bundle: true, minify: true, charset: "utf8", target: ["es2020", "safari15"], format: "iife", legalComments: "none", write: false, logLevel: "warning" })).outputFiles[0].text;
   const boomFile = `boom-${createHash("sha256").update(boom).digest("hex").slice(0, 12)}.js`;
 
   // Mã bản game: đổi mỗi khi giao diện, luật chơi hoặc nền online đổi. Trang cũ thấy mã khác thì tự tải lại.
@@ -76,5 +76,5 @@ try {
   if (process.argv.includes("--xem")) { mkdirSync("xem", { recursive: true }); writeFileSync("xem/index.html", page(false)); writeFileSync(join("xem", boomFile), boom); cpSync("nhac", "xem/nhac", { recursive: true }); cpSync("icon", "xem", { recursive: true }); }
   console.log(`Đã đóng gói bản ${build}.`);
   // Trên Cloudflare: luật chơi hỏng thì dừng, bản đang chạy vẫn giữ nguyên.
-  if (process.env.WORKERS_CI) for (const t of ["luat", "ma-soi", "hoa-si", "boom", "boom-trum", "boom-mang", "bit"]) execFileSync(process.execPath, [`tests/${t}.mjs`], { stdio: "inherit", env: { ...process.env, LUAT: "1" } });
+  if (process.env.WORKERS_CI) for (const t of ["luat", "ma-soi", "hoa-si", "boom", "boom-trum", "boom-mang", "bit", "vo"]) execFileSync(process.execPath, [`tests/${t}.mjs`], { stdio: "inherit", env: { ...process.env, LUAT: "1" } });
 } finally { rmSync(tmp, { recursive: true, force: true }); }
